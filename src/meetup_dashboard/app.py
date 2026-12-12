@@ -52,6 +52,7 @@ def _load_local_dotenv() -> None:
 
 _load_local_dotenv()
 
+import numpy as np
 import pandas as pd
 import plotly.express as px
 import requests
@@ -744,13 +745,32 @@ def render_responsive_table(df, allow_html_columns=None):
     st.markdown(f'<div class="table-wrap">{table_html}</div>', unsafe_allow_html=True)
 
 
-def format_yes_no(value):
-    # Snapshot CSVs round-trip booleans as "True"/"False" strings.
+def coerce_bool(value) -> bool | None:
+    """Return a Python bool for boolean-like values, or None when unknown.
+
+    DataFrame cells hold NumPy booleans (which fail an ``is True`` check), and
+    snapshot round trips can turn booleans into "True"/"False" strings.
+    """
     if isinstance(value, str):
-        value = {"true": True, "false": False}.get(value.strip().lower(), value)
-    if isinstance(value, bool) or type(value).__name__ == "bool_":
-        return "Yes" if value else "No"
-    return value
+        return {"true": True, "false": False}.get(value.strip().lower())
+    if isinstance(value, bool | np.bool_):
+        return bool(value)
+    return None
+
+
+def format_yes_no(value):
+    flag = coerce_bool(value)
+    if flag is None:
+        return value
+    return "Yes" if flag else "No"
+
+
+def format_event_mode(online_value) -> str:
+    """Label an event's "Online?" value for display."""
+    flag = coerce_bool(online_value)
+    if flag is None:
+        return "TBA"
+    return "Online" if flag else "In-person"
 
 
 def _speaker_matches_selection(value, selected_speaker, speaker_aliases):
@@ -2655,13 +2675,7 @@ def main():
                 speaker_name = str(next_event.get("Speakers", "")).strip()
                 if speaker_name:
                     speaker_text = f" | Speaker: **{speaker_name}**"
-                online_flag = next_event.get("Online?")
-                if online_flag is True:
-                    mode_text = "Online"
-                elif online_flag is False:
-                    mode_text = "In-person"
-                else:
-                    mode_text = "TBA"
+                mode_text = format_event_mode(next_event.get("Online?"))
                 st.success(
                     f"Next event: **[{next_event['Event Title']}]({next_event['Event URL']})** "
                     f"on **{next_dt_str}** | **{mode_text}**{speaker_text}"

@@ -1,6 +1,6 @@
 import pandas as pd
 
-from meetup_dashboard.app import format_yes_no, speaker_events
+from meetup_dashboard.app import format_event_mode, format_yes_no, speaker_events
 from meetup_dashboard.metrics import (
     build_sparkline,
     build_speaker_leaderboard,
@@ -231,3 +231,26 @@ def test_format_yes_no_handles_bools_and_snapshot_strings():
     series = pd.Series([True, False, "True", "false", None])
     assert series.apply(format_yes_no).tolist()[:4] == ["Yes", "No", "Yes", "No"]
     assert format_yes_no(None) is None
+
+
+def test_format_yes_no_reads_dataframe_booleans():
+    # Under NumPy 2 a DataFrame cell's boolean type is named "bool", so a
+    # type-name check for "bool_" left these values unformatted.
+    frame = pd.DataFrame({"Online?": [True, False]})
+    assert [format_yes_no(value) for value in frame["Online?"]] == ["Yes", "No"]
+
+
+def test_format_event_mode_reads_dataframe_booleans():
+    # A row taken from a DataFrame holds NumPy booleans, which never satisfy
+    # ``is True``; that check labelled every next event "TBA".
+    row = pd.DataFrame([{"Online?": True}, {"Online?": False}])
+    assert format_event_mode(row.iloc[0]["Online?"]) == "Online"
+    assert format_event_mode(row.iloc[1]["Online?"]) == "In-person"
+
+
+def test_format_event_mode_handles_snapshot_strings_and_missing_values():
+    assert format_event_mode("True") == "Online"
+    assert format_event_mode(" false ") == "In-person"
+    assert format_event_mode(None) == "TBA"
+    assert format_event_mode(float("nan")) == "TBA"
+    assert format_event_mode("maybe") == "TBA"
