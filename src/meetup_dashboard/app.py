@@ -1033,33 +1033,29 @@ def render_booking_request_form(events_df, default_date=None, form_key="booking_
                     _clear_booking_modal()
                     st.session_state["booking_request_saved"] = True
                     st.session_state[reset_flag] = True
-                    if hasattr(st, "experimental_set_query_params"):
-                        st.experimental_set_query_params()
                     st.rerun()
 
 
 def _clear_booking_modal():
-    if "cal_modal_date" in st.session_state:
-        st.session_state.pop("cal_modal_date", None)
-    if hasattr(st, "experimental_set_query_params"):
-        st.experimental_set_query_params()
+    """Close the booking dialog: forget the chosen date and drop ``?book=``.
+
+    Only the ``book`` parameter is removed, so other query parameters such as
+    ``vw`` survive. Without this the date in the URL reopens the dialog.
+    """
+    st.session_state.pop("cal_modal_date", None)
+    st.query_params.pop("book", None)
 
 
+@st.dialog("Request a booking slot", on_dismiss=_clear_booking_modal)
 def _render_booking_modal(events_df, default_date):
-    unique_form_key = f"booking_popup_form_{default_date.isoformat()}"
-    if hasattr(st, "modal"):
-        with st.modal("Request a booking slot", key=f"booking_modal_{default_date.isoformat()}"):
-            render_booking_request_form(
-                events_df, default_date=default_date, form_key=unique_form_key
-            )
-            if st.button("Cancel", key=f"booking_modal_cancel_{default_date.isoformat()}"):
-                _clear_booking_modal()
-                st.rerun()
-    else:
-        st.warning(
-            "Your browser does not support the native popup modal. The booking form is shown below."
-        )
-        render_booking_request_form(events_df, default_date=default_date, form_key=unique_form_key)
+    render_booking_request_form(
+        events_df,
+        default_date=default_date,
+        form_key=f"booking_popup_form_{default_date.isoformat()}",
+    )
+    if st.button("Cancel", key=f"booking_modal_cancel_{default_date.isoformat()}"):
+        _clear_booking_modal()
+        st.rerun()
 
 
 def _calendar_book_query_param():
@@ -1862,9 +1858,7 @@ def render_community_calendar_section(feedback_df, df_up, df_past, narrow_viewpo
 
 def render_booking_section(events_df):
     st.subheader("Speaker Booking Requests")
-    st.caption(
-        "Select an available date from the calendar above. A popup booking form will appear; if your browser does not support popups, the form will render here."
-    )
+    st.caption("Select an available date from the calendar above to open the booking form.")
 
     modal_date_raw = st.session_state.get("cal_modal_date")
     booking_saved = st.session_state.get("booking_request_saved", False)
