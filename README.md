@@ -284,6 +284,10 @@ mypy
 pytest -q
 ```
 
+Unit tests live in `tests/unit`. Page tests in `tests/integration` run the Streamlit pages
+with `streamlit.testing.v1.AppTest`: they write a snapshot and runtime databases to a
+temporary directory and block the Meetup API, so they need no token or network access.
+
 ## Production recovery
 The production-readiness roadmap is in [docs/production_readiness.md](docs/production_readiness.md). Create a verified backup locally with:
 
