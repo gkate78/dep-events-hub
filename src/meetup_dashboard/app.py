@@ -1333,6 +1333,34 @@ def render_calendar_booking_grid(
     st.markdown(calendar_layout_html, unsafe_allow_html=True)
 
 
+MONTH_FILTER_OPTIONS = ["All"] + [pd.Timestamp(2000, m, 1).strftime("%B") for m in range(1, 13)]
+
+
+def event_years(df) -> list[int]:
+    """Return the distinct years with a parseable event date, oldest first."""
+    if df is None or df.empty or "Date and Time" not in df.columns:
+        return []
+    years = pd.to_datetime(df["Date and Time"], errors="coerce").dt.year.dropna()
+    return sorted(int(year) for year in years.unique())
+
+
+def filter_events_by_period(df, year, month_name="All"):
+    """Keep events in ``year`` and, unless ``month_name`` is "All", that month.
+
+    Rows without a parseable date are dropped. A missing year yields no rows.
+    """
+    if df is None or df.empty or year is None:
+        return df.iloc[0:0] if df is not None else pd.DataFrame()
+    out = df.copy()
+    out["Date and Time"] = pd.to_datetime(out["Date and Time"], errors="coerce")
+    out = out.dropna(subset=["Date and Time"])
+    out = out[out["Date and Time"].dt.year == int(year)]
+    if month_name != "All":
+        month_number = MONTH_FILTER_OPTIONS.index(month_name)
+        out = out[out["Date and Time"].dt.month == month_number]
+    return out
+
+
 def format_event_link(title, url):
     safe_title = html.escape(sanitize_title(title))
     raw_url = str(url).strip()
@@ -2335,10 +2363,6 @@ def main():
     def render_meetup_events_section(feedback_df=None):
         st.markdown('<div id="events"></div>', unsafe_allow_html=True)
         st.subheader("Meetup Events")
-        raw_controls = st.columns(3)
-        raw_year = raw_controls[0]
-        raw_month = raw_controls[1]
-        raw_reset = raw_controls[2]
 
         feedback_by_event = {}
         feedback_counts = {}
@@ -2351,55 +2375,13 @@ def main():
             )
             feedback_counts = fb.groupby("event_id", observed=True).size().to_dict()
 
-        raw_all = pd.concat([df_up, df_past], ignore_index=True)
-        raw_all["Date and Time"] = pd.to_datetime(raw_all.get("Date and Time"), errors="coerce")
-        raw_all = raw_all.dropna(subset=["Date and Time"])
-        available_years = sorted(raw_all["Date and Time"].dt.year.unique().tolist())
-        past_year = None
-        if not df_past.empty:
-            past_years = pd.to_datetime(
-                df_past.get("Date and Time"), errors="coerce"
-            ).dt.year.dropna()
-            if not past_years.empty:
-                past_year = int(past_years.max())
-        default_year = past_year or (
-            available_years[-1] if available_years else pd.Timestamp.now().year
-        )
-        year_index = available_years.index(default_year) if default_year in available_years else 0
-        year_value = raw_year.selectbox("Filter year", options=available_years, index=year_index)
-
-        month_names = ["All"] + [pd.Timestamp(2000, m, 1).strftime("%B") for m in range(1, 13)]
-        month_value = raw_month.selectbox("Filter month", options=month_names, index=0)
-        if raw_reset.button("Clear filters"):
-            year_value = default_year
-            month_value = "All"
-
-        def _month_number(name):
-            if name == "All":
-                return None
-            for idx, label in enumerate(month_names[1:], start=1):
-                if label == name:
-                    return idx
-            return None
-
-        def filter_raw(df):
-            if df.empty:
-                return df
-            out = df.copy()
-            out["Date and Time"] = pd.to_datetime(out.get("Date and Time"), errors="coerce")
-            out = out.dropna(subset=["Date and Time"])
-            out = out[out["Date and Time"].dt.year == int(year_value)]
-            month_num = _month_number(month_value)
-            if month_num:
-                out = out[out["Date and Time"].dt.month == month_num]
-            return out
-
         tab1, tab2 = st.tabs(["Upcoming Events", "Past Events"])
 
+        # The year/month filter browses the archive only. Applying it to
+        # upcoming events hid every event scheduled in a later year.
         with tab1:
-            df_up_filtered = filter_raw(df_up)
-            if not df_up_filtered.empty:
-                df_up_display = df_up_filtered.copy()
+            if not df_up.empty:
+                df_up_display = df_up.copy()
                 date_fmt = "%a, %b %d, %Y" if compact_view else "%a, %b %d, %Y %I:%M %p"
                 df_up_display["Date and Time"] = pd.to_datetime(
                     df_up_display["Date and Time"]
@@ -2433,7 +2415,19 @@ def main():
                 st.info("No upcoming events found.")
 
         with tab2:
-            df_past_filtered = filter_raw(df_past)
+            available_years = event_years(df_past)
+            default_year = available_years[-1] if available_years else None
+            year_col, month_col, reset_col = st.columns(3)
+            year_value = year_col.selectbox(
+                "Filter year",
+                options=available_years,
+                index=len(available_years) - 1 if available_years else None,
+            )
+            month_value = month_col.selectbox("Filter month", options=MONTH_FILTER_OPTIONS, index=0)
+            if reset_col.button("Clear filters"):
+                year_value = default_year
+                month_value = MONTH_FILTER_OPTIONS[0]
+            df_past_filtered = filter_events_by_period(df_past, year_value, month_value)
             if not df_past_filtered.empty:
                 df_past_display = df_past_filtered.copy()
                 df_past_display["Date and Time"] = pd.to_datetime(df_past_display["Date and Time"])
