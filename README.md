@@ -6,7 +6,7 @@ Streamlit analytics app for Data Engineering Pilipinas Meetup data, powered by M
 - Pulls upcoming and past events from Meetup GraphQL.
 - Tracks attendance trends, monthly heatmap, KPI metrics, and speaker leaderboard.
 - Provides a speaker dropdown with event details for each selected facilitator.
-- Includes a community feedback page with runtime feedback storage.
+- Includes a community feedback page where attendees signed in with Google rate each past event once.
 - Includes a Booking Calendar page for the full DEP schedule and speaker booking requests, with popup booking form validation and preserved entries on invalid submit.
 - Computes a weighted `Community Pulse Score` for quick health monitoring.
 - Uses resilient data loading with retries and snapshot fallback.
@@ -105,13 +105,13 @@ If you want automated snapshot refreshes (recommended to avoid live API hits), a
 ## Data files
 The app expects these runtime files to be writable:
 - `SNAPSHOT_PATH` for cached dashboard snapshots when `SNAPSHOT_BACKEND=file`
-- `FEEDBACK_DATA_PATH` for submitted feedback rows (SQLite `.db` recommended; CSV legacy supported)
+- `FEEDBACK_DATA_PATH` for submitted feedback rows (SQLite `.db` required to save ratings; a legacy CSV is read-only)
 - `SPEAKER_OVERRIDES_PATH` for missing-speaker event overrides and reviewed speaker aliases
 - `EVENT_BOOKINGS_PATH` for speaker booking requests
 
 SQLite `.db` paths are the current defaults and are created automatically when needed. If you point any of these settings to a CSV file instead, use these CSV-compatible schemas:
 ```csv
-# feedback.csv
+# feedback.csv (read-only: new ratings need a SQLite store)
 event_id,event_title,rating,comment,submitted_at
 ```
 
@@ -145,7 +145,15 @@ Snapshot backend settings:
 
 Feedback settings:
 - `FEEDBACK_FORM_URL` (default empty)
-- `FEEDBACK_DATA_PATH` (default `data/feedback.db`; legacy `data/feedback.csv` is also supported)
+- `FEEDBACK_DATA_PATH` (default `data/feedback.db`). New ratings are saved only to SQLite,
+  because a UNIQUE index on `(event_id, rater_key)` is what enforces one rating per person
+  per event. A legacy `data/feedback.csv` is still read but cannot accept new ratings.
+- Rating needs Google sign-in: the same `[auth]` section used for moderators (see below).
+  Any Google account can rate; `MODERATOR_EMAILS` is not involved. Without `[auth]` the
+  feedback form says rating is unavailable.
+- `rater_key` is a SHA-256 hash of the sign-in provider's issuer and account ID (`sub`).
+  The rater's email and name are not stored. Ratings saved before this change have no
+  `rater_key` and still count toward averages.
 
 Moderator access:
 - **Google sign-in (recommended).** Add an `[auth]` section to `.streamlit/secrets.toml`

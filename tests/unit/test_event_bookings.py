@@ -1,10 +1,8 @@
 from meetup_dashboard.app import (
-    load_feedback_data,
     load_seed_speaker_aliases,
     load_snapshot,
     load_speaker_aliases,
     load_speaker_overrides,
-    save_feedback_data,
     save_snapshot,
 )
 from meetup_dashboard.bookings import (
@@ -145,27 +143,6 @@ def test_event_booking_roundtrip_sqlite(tmp_path):
     assert int(bookings.iloc[0]["duration_minutes"]) == 60
     assert bookings.iloc[0]["speaker_name"] == "Ana Cruz"
     assert bookings.iloc[0]["talk_title"] == "Building Reliable Pipelines"
-
-
-def test_feedback_storage_roundtrip_sqlite(tmp_path):
-    path = tmp_path / "feedback.db"
-    record = {
-        "event_id": "evt-1",
-        "event_title": "DEP Meetup",
-        "rating": 4.5,
-        "comment": "Great session",
-        "submitted_at": "2026-05-21T00:00:00Z",
-    }
-
-    save_feedback_data(str(path), record)
-    feedback = load_feedback_data(str(path))
-
-    assert len(feedback) == 1
-    assert feedback.iloc[0]["event_id"] == "evt-1"
-    assert float(feedback.iloc[0]["rating"]) == 4.5
-    assert feedback.iloc[0]["event_title"] == "DEP Meetup"
-    assert feedback.iloc[0]["comment"] == "Great session"
-    assert feedback.iloc[0]["submitted_at"] == "2026-05-21T00:00:00Z"
 
 
 def test_snapshot_storage_roundtrip_sqlite(tmp_path):
