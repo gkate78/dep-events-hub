@@ -25,8 +25,8 @@
    - `MEETUP_TOKEN`
    - `SNAPSHOT_S3_BUCKET` (if using S3)
    - Any AWS credentials (if using S3)
-   - `MODERATOR_EMAILS` and an `[auth]` section (Google sign-in for moderators; see
-     `.streamlit/secrets.toml.example`)
+   - `MODERATOR_EMAILS` and an `[auth]` section (Google sign-in for moderators and for
+     attendees rating events; see `.streamlit/secrets.toml.example`)
    - `ADMIN_PASSWORD` (legacy moderator password, only if sign-in is not configured)
 
 Do NOT paste a `.env` file or `secrets.toml` content directly.

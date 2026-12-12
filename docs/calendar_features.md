@@ -17,7 +17,7 @@ The app uses a fixed light Streamlit theme so the interface stays readable on de
   - Event-level `⭐ avg` rating shown per event
 - **Community feedback page**:
   - In-app rating form for each event
-  - One submission per event per persisted feedback store
+  - Rating requires Google sign-in; each person can rate an event once
   - Summary stats and recent submissions from the configured feedback store
 - **Responsive view switch**:
   - Month Grid (desktop)
@@ -36,7 +36,7 @@ Set these environment variables (or Streamlit secrets):
 
 - `MEETUP_TOKEN` – Meetup GraphQL token
 - `FEEDBACK_FORM_URL` – Optional external feedback form URL (default empty)
-- `FEEDBACK_DATA_PATH` – Feedback store path on persistent deploy storage (default: `data/feedback.db`; CSV paths are still supported)
+- `FEEDBACK_DATA_PATH` – Feedback store path on persistent deploy storage (default: `data/feedback.db`; ratings are saved only to SQLite, a legacy CSV is read-only)
 - `EVENT_BOOKINGS_PATH` – Booking request storage path (default: `data/event_bookings.db`)
 - `ADMIN_PASSWORD` – Optional password that enables moderator access to the Admin page
 - `DEP_EVENT_DURATION_MINUTES` – Default existing Meetup event conflict window in minutes (default: `120`)
@@ -51,7 +51,10 @@ Set these environment variables (or Streamlit secrets):
    - `rating`
    - `comment` (optional)
    - `submitted_at`
-3. Duplicate submissions for the same event are blocked in-app.
+   - `rater_key` (hash of the rater's Google account ID; no email is stored)
+3. Rating requires Google sign-in (`[auth]` in `.streamlit/secrets.toml`). A UNIQUE index on
+   `(event_id, rater_key)` lets each person rate an event once, including when two
+   submissions arrive at the same time. Events the person has rated are left out of the form.
 4. The app computes average rating per event and displays:
    - Day-level badge in calendar
    - Event-level star summary in card

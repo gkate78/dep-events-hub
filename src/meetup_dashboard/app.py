@@ -5,6 +5,7 @@ import logging
 import os
 import random
 import re
+import sqlite3
 import time as time_module
 from datetime import UTC, date, datetime
 from datetime import time as dt_time
@@ -72,6 +73,14 @@ from .bookings import (
     save_event_booking,
     save_event_bookings,
     update_event_booking_status,
+)
+from .feedback import (
+    FeedbackStorageError,
+    SaveResult,
+    load_feedback,
+    rated_event_ids,
+    rater_key,
+    save_feedback,
 )
 from .metrics import (
     build_speaker_leaderboard,
@@ -188,6 +197,13 @@ def is_moderator_authenticated() -> bool:
     return current_moderator() is not None
 
 
+def current_rater_key() -> str | None:
+    """Key identifying the signed-in attendee for feedback, or None."""
+    if not _oidc_configured():
+        return None
+    return rater_key(st.user.to_dict())
+
+
 def _render_oidc_moderator_access():
     if not st.user.is_logged_in:
         if st.button("Sign in with Google", key="admin_oidc_sign_in"):
@@ -196,7 +212,8 @@ def _render_oidc_moderator_access():
     if current_moderator():
         st.success(f"Signed in as {st.user.get('email', '')}")
     else:
-        st.error("This account is not authorized for moderator access.")
+        # Attendees sign in with the same Google login to rate events.
+        st.caption(f"Signed in as {st.user.get('email', '')}. Not a moderator account.")
     if st.button("Sign out", key="admin_oidc_sign_out"):
         st.logout()
 
@@ -383,43 +400,6 @@ def _is_sqlite_path(path: str) -> bool:
     return os.path.splitext(str(path).lower())[1] in {".db", ".sqlite", ".sqlite3"}
 
 
-def _ensure_feedback_sqlite_schema(path: str) -> None:
-    directory = os.path.dirname(path)
-    if directory:
-        os.makedirs(directory, exist_ok=True)
-    import sqlite3
-
-    with sqlite3.connect(path) as conn:
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS feedback (
-                event_id TEXT,
-                event_title TEXT,
-                rating REAL,
-                comment TEXT,
-                submitted_at TEXT
-            )
-            """)
-        conn.commit()
-
-
-def _load_feedback_from_sqlite(path: str) -> pd.DataFrame:
-    import sqlite3
-
-    if not os.path.exists(path):
-        return pd.DataFrame(
-            columns=["event_id", "event_title", "rating", "comment", "submitted_at"]
-        )
-    _ensure_feedback_sqlite_schema(path)
-    try:
-        with sqlite3.connect(path) as conn:
-            return pd.read_sql_query("SELECT * FROM feedback", conn)
-    except Exception as exc:
-        logger.warning("Unable to load feedback data from SQLite %s: %s", path, exc)
-        return pd.DataFrame(
-            columns=["event_id", "event_title", "rating", "comment", "submitted_at"]
-        )
-
-
 def _ensure_snapshot_sqlite_schema(path: str) -> None:
     directory = os.path.dirname(path)
     if directory:
@@ -467,59 +447,6 @@ def _load_snapshot_from_sqlite(path: str) -> dict[str, Any] | None:
     except Exception as exc:
         logger.warning("Unable to load snapshot data from SQLite %s: %s", path, exc)
         return None
-
-
-def load_feedback_data(path):
-    columns = ["event_id", "event_title", "rating", "comment", "submitted_at"]
-    if _is_sqlite_path(path):
-        fb = _load_feedback_from_sqlite(path)
-        if "event_id" not in fb.columns or "rating" not in fb.columns:
-            return pd.DataFrame(columns=columns)
-        fb["event_id"] = fb["event_id"].astype(str).str.strip()
-        return fb
-
-    if not os.path.exists(path):
-        return pd.DataFrame(columns=columns)
-    try:
-        fb = pd.read_csv(path)
-        if "event_id" not in fb.columns or "rating" not in fb.columns:
-            fb = pd.read_csv(path, header=None, names=columns)
-        fb = fb.rename(
-            columns={
-                "event_id": "event_id",
-                "event_title": "event_title",
-                "rating": "rating",
-                "comment": "comment",
-                "submitted_at": "submitted_at",
-            }
-        )
-        if "event_id" not in fb.columns or "rating" not in fb.columns:
-            return pd.DataFrame(columns=columns)
-        fb["event_id"] = fb["event_id"].astype(str).str.strip()
-        return fb
-    except Exception as e:
-        logger.warning("Unable to load feedback data: %s", e)
-        return pd.DataFrame(columns=columns)
-
-
-def save_feedback_data(path, record):
-    columns = ["event_id", "event_title", "rating", "comment", "submitted_at"]
-    if _is_sqlite_path(path):
-        _ensure_feedback_sqlite_schema(path)
-        import sqlite3
-
-        df = pd.DataFrame([record], columns=columns)
-        try:
-            with sqlite3.connect(path) as conn:
-                df.to_sql("feedback", conn, if_exists="append", index=False)
-        except Exception as exc:
-            logger.warning("Unable to save feedback data to SQLite %s: %s", path, exc)
-        return
-
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    df = pd.DataFrame([record], columns=columns)
-    header = not os.path.exists(path) or os.path.getsize(path) == 0
-    df.to_csv(path, mode="a", index=False, header=header)
 
 
 def format_speakers(speakers):
@@ -1714,6 +1641,13 @@ def get_dashboard_data(urlname):
         }
 
 
+def _render_feedback_sign_out():
+    email = st.user.to_dict().get("email")
+    st.caption(f"Signed in as {email}." if email else "Signed in with Google.")
+    if st.button("Sign out", key="feedback_sign_out"):
+        st.logout()
+
+
 def render_feedback_submission(feedback_df, df_up, df_past):
     event_list = df_past.copy()
     event_list = event_list.dropna(subset=["Event ID", "Event Title"]).copy()
@@ -1724,27 +1658,49 @@ def render_feedback_submission(feedback_df, df_up, df_past):
         for _, row in event_list.drop_duplicates(subset=["Event ID"]).iterrows()
     }
 
-    feedback_by_event = {}
+    ratings = pd.Series(dtype=float)
     if feedback_df is not None and not feedback_df.empty:
-        fb = feedback_df.copy()
-        fb["rating"] = pd.to_numeric(fb["rating"], errors="coerce")
-        fb = fb.dropna(subset=["rating"])
-        feedback_by_event = (
-            fb.groupby("event_id", observed=True)["rating"].mean().round(1).to_dict()
-        )
+        ratings = pd.to_numeric(feedback_df["rating"], errors="coerce").dropna()
 
     page = st.session_state.get("DEP_PAGE", "all")
     with st.expander("Submit feedback for an event", expanded=page == "feedback"):
-        if feedback_by_event:
-            total_ratings = len(feedback_df)
-            avg_score = feedback_df["rating"].astype(float).mean()
+        if st.session_state.pop("feedback_saved", False):
+            st.success("Thank you! Your feedback has been recorded.")
+        if not ratings.empty:
+            total_ratings = len(ratings)
             st.markdown(
-                f"<div style='margin-bottom:8px;'>Existing feedback: {total_ratings} rating{'s' if total_ratings != 1 else ''} submitted, average score {avg_score:.1f}</div>",
+                f"<div style='margin-bottom:8px;'>Existing feedback: {total_ratings} rating{'s' if total_ratings != 1 else ''} submitted, average score {ratings.mean():.1f}</div>",
                 unsafe_allow_html=True,
             )
-        event_options = ["-- Select event --"] + [
-            f"{eid} — {title}" for eid, title in event_map.items()
-        ]
+
+        if not _oidc_configured():
+            st.info("Rating events needs Google sign-in, which is not set up on this site yet.")
+            return
+        rater = current_rater_key()
+        if rater is None:
+            if st.user.to_dict().get("is_logged_in"):
+                st.warning("Your sign-in did not provide an account ID, so ratings can't be saved.")
+                _render_feedback_sign_out()
+                return
+            st.caption("Sign in with Google to rate events. Each person can rate an event once.")
+            if st.button("Sign in with Google to rate", key="feedback_sign_in"):
+                st.login()
+            return
+
+        # Moderator sign-out lives in the sidebar, which may be in password mode,
+        # so attendees get their own way to sign out here.
+        _render_feedback_sign_out()
+
+        already_rated = rated_event_ids(feedback_df, rater)
+        open_events = [event_id for event_id in event_map if event_id not in already_rated]
+        if already_rated:
+            st.caption(
+                f"You have rated {len(already_rated)} event{'s' if len(already_rated) != 1 else ''}."
+            )
+        if not open_events:
+            st.info("You have rated every past event. Thank you!")
+            return
+
         star_options = [
             "⭐☆☆☆☆ (1)",
             "⭐⭐☆☆☆ (2)",
@@ -1755,7 +1711,10 @@ def render_feedback_submission(feedback_df, df_up, df_past):
         with st.form("feedback_form"):
             selected_event = st.selectbox(
                 "Choose event to rate",
-                options=event_options,
+                options=[None, *open_events],
+                format_func=lambda event_id: (
+                    "-- Select event --" if event_id is None else event_map[event_id]
+                ),
                 index=0,
                 key="feedback_event_select",
             )
@@ -1765,32 +1724,35 @@ def render_feedback_submission(feedback_df, df_up, df_past):
                 index=4,
                 key="feedback_star_rating",
             )
-            rating = selected_rating.count("⭐")
             comment = st.text_area("Comments (optional)")
             submit_feedback = st.form_submit_button("Submit feedback")
-            if submit_feedback:
-                if selected_event == "-- Select event --":
-                    st.warning("Please select an event before submitting feedback.")
-                else:
-                    event_id = selected_event.split(" — ", 1)[0]
-                    if event_id in feedback_by_event:
-                        st.warning(
-                            "Feedback is already submitted for this event. "
-                            "Only one response per event is allowed."
-                        )
-                    else:
-                        save_feedback_data(
-                            FEEDBACK_DATA_PATH,
-                            {
-                                "event_id": event_id,
-                                "event_title": event_map.get(event_id, ""),
-                                "rating": int(rating),
-                                "comment": str(comment).strip(),
-                                "submitted_at": datetime.utcnow().isoformat() + "Z",
-                            },
-                        )
-                        st.success("Thank you! Your feedback has been recorded.")
-                        st.rerun()
+
+        if not submit_feedback:
+            return
+        if selected_event is None:
+            st.warning("Please select an event before submitting feedback.")
+            return
+        try:
+            result = save_feedback(
+                FEEDBACK_DATA_PATH,
+                {
+                    "event_id": selected_event,
+                    "event_title": event_map.get(selected_event, ""),
+                    "rating": selected_rating.count("⭐"),
+                    "comment": comment,
+                    "submitted_at": datetime.now(UTC).isoformat(),
+                    "rater_key": rater,
+                },
+            )
+        except (FeedbackStorageError, OSError, sqlite3.Error):
+            logger.exception("Unable to save feedback to %s", FEEDBACK_DATA_PATH)
+            st.error("Your feedback could not be saved. Please try again later.")
+            return
+        if result is SaveResult.ALREADY_RATED:
+            st.warning("You have already rated this event. Each person can rate an event once.")
+            return
+        st.session_state["feedback_saved"] = True
+        st.rerun()
 
 
 def render_community_calendar_section(feedback_df, df_up, df_past, narrow_viewport=False):
@@ -2023,7 +1985,7 @@ def main():
     member_count = dashboard["member_count"]
     pulse_source = dashboard["source"]
     pulse_saved_at = dashboard["saved_at"]
-    feedback_df = load_feedback_data(FEEDBACK_DATA_PATH)
+    feedback_df = load_feedback(FEEDBACK_DATA_PATH)
     pulse = compute_pulse(member_count, df_up, df_past)
     logger.info("Dashboard data loaded. source=%s members=%s", pulse_source, member_count)
 
