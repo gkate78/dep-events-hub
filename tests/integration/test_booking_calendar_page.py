@@ -1,6 +1,7 @@
 import sqlite3
 from datetime import UTC, datetime, timedelta
 
+import pandas as pd
 import pytest
 from pages_harness import event, page_text, run_page
 
@@ -82,3 +83,43 @@ def test_invalid_submission_keeps_the_dialog_open_with_entered_values(booking_da
     assert "Please enter a valid email address." in [w.value for w in at.warning]
     assert at.text_input(key=f"{key}_speaker").value == "Test Speaker"
     assert at.query_params["book"] == [booking_date]
+
+
+def test_calendar_comes_first_with_booking_beside_it(booking_date):
+    at = run_page(PAGE)
+
+    # Nothing but the heading and one row of controls sits above the grid.
+    assert "Compact mobile view" not in [toggle.label for toggle in at.toggle]
+    assert [box.label for box in at.selectbox] == ["Month"]
+    this_month = pd.Timestamp.now(tz=dashboard.DEP_EVENT_TZ).strftime("%Y-%m")
+    assert at.selectbox(key="calendar_month").value == this_month
+    assert at.segmented_control(key="calendar_view").value == "Month Grid"
+    assert "calendar-table" in page_text(at)
+    assert "Request a speaker slot" in page_text(at)
+    assert "Tap the underlined date to request a speaker slot." in [i.value for i in at.info]
+
+
+def test_list_view_shows_the_chosen_month(booking_date):
+    at = run_page(PAGE)
+    last_month = (pd.Timestamp.now(tz=dashboard.DEP_EVENT_TZ) - timedelta(days=30)).strftime(
+        "%Y-%m"
+    )
+
+    at.selectbox(key="calendar_month").set_value(last_month)
+    at.segmented_control(key="calendar_view").set_value("List").run()
+
+    assert not at.exception, [item.value for item in at.exception]
+    assert "calendar-table" not in page_text(at)
+    assert "Last Meetup" in page_text(at)
+
+
+def test_list_view_says_when_a_month_has_no_events(booking_date):
+    at = run_page(PAGE)
+    next_year = (pd.Timestamp.now(tz=dashboard.DEP_EVENT_TZ) + timedelta(days=330)).strftime(
+        "%Y-%m"
+    )
+
+    at.selectbox(key="calendar_month").set_value(next_year)
+    at.segmented_control(key="calendar_view").set_value("List").run()
+
+    assert "No events this month." in [i.value for i in at.info]
