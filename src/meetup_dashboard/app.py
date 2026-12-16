@@ -61,6 +61,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 from streamlit.errors import StreamlitSecretNotFoundError
 
+from . import insights
 from .bookings import (
     DEFAULT_EVENT_DURATION_MINUTES,
     DEP_EVENT_TZ,
@@ -84,8 +85,7 @@ from .feedback import (
 )
 from .metrics import (
     build_speaker_leaderboard,
-    compute_pulse,
-    safe_metric,
+    speaker_appearances,
     speaker_identity_key,
     split_speaker_names,
 )
@@ -96,9 +96,11 @@ from .moderators import (
     passwords_match,
 )
 from .navigation import HOME, NAV_ENABLED_KEY, NAV_ITEMS, NavGroup
+from .series import BY_SLUG, SERIES, series_for_title
 
 
-def sanitize_title(title):
+def clean_title(title):
+    """Title text without emojis or line breaks. Escape it for where it goes."""
     # Remove emojis
     emoji_pattern = re.compile(
         "["
@@ -112,9 +114,13 @@ def sanitize_title(title):
         flags=re.UNICODE,
     )
     clean = emoji_pattern.sub(r"", str(title))
-    clean = clean.replace("\t", " ").replace("\n", " ").strip()
-    clean = clean.replace("[", "\\[").replace("]", "\\]").replace("|", "\\|").replace("`", "\\`")
-    return clean
+    return clean.replace("\t", " ").replace("\n", " ").strip()
+
+
+def sanitize_title(title):
+    """``clean_title`` escaped for Markdown (links, tables, list items)."""
+    clean = clean_title(title)
+    return clean.replace("[", "\\[").replace("]", "\\]").replace("|", "\\|").replace("`", "\\`")
 
 
 def _query_param_value(name: str) -> str | None:
@@ -416,7 +422,57 @@ def _ensure_snapshot_sqlite_schema(path: str) -> None:
                 payload_json TEXT
             )
             """)
+        # One row per day (Manila time), kept across refreshes so Insights can
+        # chart membership growth. The snapshot table above only keeps the latest.
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS member_counts (
+                day TEXT PRIMARY KEY,
+                member_count INTEGER NOT NULL,
+                recorded_at TEXT NOT NULL
+            )
+            """)
         conn.commit()
+
+
+def record_member_count(path: str, member_count: int, recorded_at: str) -> None:
+    """Store today's member count; a later refresh the same day replaces it."""
+    import sqlite3
+
+    _ensure_snapshot_sqlite_schema(path)
+    stamp = pd.Timestamp(recorded_at)
+    stamp = stamp.tz_localize("UTC") if stamp.tzinfo is None else stamp
+    day = stamp.tz_convert(insights.EVENT_TZ).date().isoformat()
+    with sqlite3.connect(path) as conn:
+        conn.execute(
+            """
+            INSERT INTO member_counts (day, member_count, recorded_at) VALUES (?, ?, ?)
+            ON CONFLICT(day) DO UPDATE SET
+                member_count = excluded.member_count,
+                recorded_at = excluded.recorded_at
+            """,
+            (day, int(member_count), recorded_at),
+        )
+        conn.commit()
+
+
+def load_member_history(path: str) -> pd.DataFrame:
+    """Recorded member counts, oldest first. Empty unless the snapshot is SQLite."""
+    import sqlite3
+
+    empty = pd.DataFrame(columns=["day", "member_count"])
+    if not _is_sqlite_path(path) or not os.path.exists(path):
+        return empty
+    try:
+        _ensure_snapshot_sqlite_schema(path)
+        with sqlite3.connect(path) as conn:
+            history = pd.read_sql_query(
+                "SELECT day, member_count FROM member_counts ORDER BY day", conn
+            )
+    except Exception as exc:
+        logger.warning("Unable to load member history from %s: %s", path, exc)
+        return empty
+    history["day"] = pd.to_datetime(history["day"])
+    return history
 
 
 def _save_snapshot_to_sqlite(path: str, payload: dict[str, Any]) -> None:
@@ -1281,6 +1337,55 @@ def render_calendar_booking_grid(
 MONTH_FILTER_OPTIONS = ["All"] + [pd.Timestamp(2000, m, 1).strftime("%B") for m in range(1, 13)]
 
 
+def with_series(df):
+    """Return a copy of ``df`` with a "Series" column derived from the title."""
+    out = df.copy()
+    titles = out["Event Title"] if "Event Title" in out.columns else pd.Series("", index=out.index)
+    out["Series"] = [series_for_title(title).name for title in titles]
+    return out
+
+
+def filter_events_by_series(df, series_name):
+    """Keep events in the named series; ``ALL_SERIES`` keeps everything."""
+    if df is None or df.empty or series_name == ALL_SERIES:
+        return df
+    return df[with_series(df)["Series"] == series_name]
+
+
+def series_overview(df_up, df_past) -> list[dict[str, Any]]:
+    """Per-series counts with the next and latest event, in ``SERIES`` order.
+
+    Series with no events at all are left out.
+    """
+    frames = []
+    for df, upcoming in ((df_up, True), (df_past, False)):
+        if df is not None and not df.empty:
+            part = with_series(df)
+            part["_when"] = pd.to_datetime(part["Date and Time"], errors="coerce", utc=True)
+            part["_upcoming"] = upcoming
+            frames.append(part)
+    if not frames:
+        return []
+    events = pd.concat(frames, ignore_index=True)
+    overview = []
+    for series in SERIES:
+        rows = events[events["Series"] == series.name]
+        if rows.empty:
+            continue
+        upcoming_rows = rows[rows["_upcoming"]].dropna(subset=["_when"]).sort_values("_when")
+        past_rows = rows[~rows["_upcoming"]].dropna(subset=["_when"]).sort_values("_when")
+        overview.append(
+            {
+                "series": series,
+                "total": len(rows),
+                "upcoming": len(upcoming_rows),
+                "next": upcoming_rows.iloc[0] if not upcoming_rows.empty else None,
+                "latest": past_rows.iloc[-1] if not past_rows.empty else None,
+            }
+        )
+    return overview
+
+
 def event_years(df) -> list[int]:
     """Return the distinct years with a parseable event date, oldest first."""
     if df is None or df.empty or "Date and Time" not in df.columns:
@@ -1289,17 +1394,23 @@ def event_years(df) -> list[int]:
     return sorted(int(year) for year in years.unique())
 
 
+ALL_YEARS = "All years"
+ALL_SERIES = "All series"
+
+
 def filter_events_by_period(df, year, month_name="All"):
     """Keep events in ``year`` and, unless ``month_name`` is "All", that month.
 
-    Rows without a parseable date are dropped. A missing year yields no rows.
+    ``year`` may be ``ALL_YEARS`` to keep every year. Rows without a parseable
+    date are dropped. A missing year yields no rows.
     """
     if df is None or df.empty or year is None:
         return df.iloc[0:0] if df is not None else pd.DataFrame()
     out = df.copy()
     out["Date and Time"] = pd.to_datetime(out["Date and Time"], errors="coerce")
     out = out.dropna(subset=["Date and Time"])
-    out = out[out["Date and Time"].dt.year == int(year)]
+    if year != ALL_YEARS:
+        out = out[out["Date and Time"].dt.year == int(year)]
     if month_name != "All":
         month_number = MONTH_FILTER_OPTIONS.index(month_name)
         out = out[out["Date and Time"].dt.month == month_number]
@@ -1307,7 +1418,8 @@ def filter_events_by_period(df, year, month_name="All"):
 
 
 def format_event_link(title, url):
-    safe_title = html.escape(sanitize_title(title))
+    # HTML, not Markdown: Markdown escapes would show as "\|" inside the link.
+    safe_title = html.escape(clean_title(title))
     raw_url = str(url).strip()
     parsed = urlparse(raw_url)
     safe_url = raw_url if parsed.scheme in {"http", "https"} else "#"
@@ -1531,6 +1643,9 @@ def save_snapshot(df_up, df_past, member_count):
 
     if _is_sqlite_path(SNAPSHOT_PATH):
         _save_snapshot_to_sqlite(SNAPSHOT_PATH, payload)
+        # Zero means Meetup did not report a count; don't record it as a drop.
+        if payload["member_count"] > 0:
+            record_member_count(SNAPSHOT_PATH, payload["member_count"], payload["saved_at"])
         return
 
     directory = os.path.dirname(SNAPSHOT_PATH)
@@ -1970,6 +2085,522 @@ def render_header_nav() -> None:
                 st.page_link(item.path, label=item.title)
 
 
+MEETUP_GROUP_URL = f"https://www.meetup.com/{URLNAME}/"
+
+# What each page is for, shown on the landing page. Keep in step with NAV_ITEMS.
+HUB_SECTIONS: tuple[tuple[str, str, str], ...] = (
+    (
+        "views/01_Meetup_Events.py",
+        "Events",
+        "Every DEP event, upcoming and past, filterable by series, with links to Meetup.",
+    ),
+    (
+        "views/07_Booking_Calendar.py",
+        "Booking Calendar",
+        "See which dates are open and request a speaking slot. Moderators review each request.",
+    ),
+    (
+        "views/06_Feedback.py",
+        "Feedback",
+        "Rate the events you joined, once per event, after signing in with Google.",
+    ),
+    (
+        "views/03_Insights.py",
+        "Insights",
+        "How DEP is trending, which series are growing or fading, what draws a crowd "
+        "and who's speaking.",
+    ),
+)
+
+
+def nav_link(path: str, label: str, **kwargs: Any) -> None:
+    """A page link, left out when the page runs without the site navigation."""
+    if st.session_state.get(NAV_ENABLED_KEY):
+        st.page_link(path, label=label, **kwargs)
+
+
+def _event_date(row) -> str:
+    when = pd.to_datetime(row.get("Date and Time"), errors="coerce")
+    return "" if pd.isna(when) else when.strftime("%b %d, %Y")
+
+
+def render_landing_page(df_up, df_past, member_count) -> None:
+    overview = series_overview(df_up, df_past)
+    named_series = [item for item in overview if item["series"].pattern is not None]
+
+    st.markdown(
+        """
+        <section class="landing-hero">
+            <div class="landing-eyebrow">Data Engineering Pilipinas</div>
+            <h1 class="landing-title">Every DEP event, in one place</h1>
+            <p class="landing-lead">
+                DataMasters, AI Study Group, Open Track, learning sessions, kumustahan and
+                community meetups. See what's coming, catch up on past sessions, offer to
+                speak and rate the events you joined.
+            </p>
+        </section>
+        """,
+        unsafe_allow_html=True,
+    )
+    with st.container(key="landing_ctas", horizontal=True, gap="small"):
+        nav_link("views/01_Meetup_Events.py", "See all events")
+        nav_link("views/07_Booking_Calendar.py", "Offer a talk")
+        nav_link("views/06_Feedback.py", "Rate an event")
+
+    next_event = None
+    if df_up is not None and not df_up.empty:
+        upcoming = df_up.assign(
+            _when=pd.to_datetime(df_up["Date and Time"], errors="coerce", utc=True)
+        ).dropna(subset=["_when"])
+        if not upcoming.empty:
+            next_event = upcoming.sort_values("_when").iloc[0]
+    stats = [
+        (f"{int(member_count):,}" if member_count else "n/a", "Meetup members"),
+        (f"{0 if df_past is None else len(df_past):,}", "Events hosted"),
+        (str(len(named_series)), "Event series"),
+        (_event_date(next_event) if next_event is not None else "TBA", "Next event"),
+    ]
+    stat_cols = st.columns(len(stats))
+    for col, (value, label) in zip(stat_cols, stats, strict=True):
+        col.markdown(
+            f'<div class="landing-stat"><div class="landing-stat-value">{html.escape(value)}'
+            f'</div><div class="landing-stat-label">{label}</div></div>',
+            unsafe_allow_html=True,
+        )
+
+    st.subheader("Why a hub?")
+    st.markdown(
+        "DEP runs many series at once, and each event is announced in its own Meetup post. "
+        "That makes it hard to see what's coming, find past sessions from one series, offer "
+        "to speak, or tell organizers how a session went. The hub brings those together:"
+    )
+    why_cols = st.columns(3)
+    for col, (title, body) in zip(
+        why_cols,
+        (
+            ("One schedule", "Upcoming and past events from every series, grouped by series."),
+            ("A way to speak", "Open dates on a calendar, and a request form moderators review."),
+            ("Feedback that sticks", "One rating per person per event, shown next to the event."),
+        ),
+        strict=True,
+    ):
+        with col.container(border=True):
+            st.markdown(f"**{title}**")
+            st.caption(body)
+
+    st.subheader("Event series")
+    if not overview:
+        st.info("No events loaded yet.")
+    for start in range(0, len(overview), 3):
+        cols = st.columns(3)
+        for col, item in zip(cols, overview[start : start + 3], strict=False):
+            series = item["series"]
+            with col.container(border=True, key=f"series_card_{series.slug}"):
+                st.markdown(f"**{series.name}**")
+                count = f"{item['total']} event{'s' if item['total'] != 1 else ''}"
+                if item["upcoming"]:
+                    count += f" · {item['upcoming']} upcoming"
+                st.caption(f"{count}. {series.blurb}")
+                highlight = item["next"] if item["next"] is not None else item["latest"]
+                if highlight is not None:
+                    prefix = "Next" if item["next"] is not None else "Latest"
+                    title = str(highlight.get("Event Title", ""))
+                    st.markdown(
+                        f"{prefix}: {format_event_link(title, highlight.get('Event URL', ''))}"
+                        f" · {_event_date(highlight)}",
+                        unsafe_allow_html=True,
+                    )
+                nav_link(
+                    "views/01_Meetup_Events.py",
+                    f"View {series.name} events",
+                    query_params={"series": series.slug},
+                )
+
+    st.subheader("Explore the hub")
+    explore_cols = st.columns(len(HUB_SECTIONS))
+    for col, (path, label, body) in zip(explore_cols, HUB_SECTIONS, strict=True):
+        with col.container(border=True):
+            st.markdown(f"**{label}**")
+            st.caption(body)
+            nav_link(path, f"Open {label}")
+
+    st.subheader("Up next")
+    if next_event is None:
+        st.info(
+            "No upcoming events are posted yet. New events appear here as soon as they're "
+            f"on [Meetup]({MEETUP_GROUP_URL})."
+        )
+    else:
+        upcoming_rows = (
+            with_series(df_up)
+            .assign(_when=pd.to_datetime(df_up["Date and Time"], errors="coerce", utc=True))
+            .dropna(subset=["_when"])
+            .sort_values("_when")
+            .head(3)
+        )
+        for _, row in upcoming_rows.iterrows():
+            title = str(row.get("Event Title", ""))
+            st.markdown(
+                f"**{_event_date(row)}** · {format_event_link(title, row.get('Event URL', ''))}"
+                f" · {row['Series']} · {format_event_mode(row.get('Online?'))}",
+                unsafe_allow_html=True,
+            )
+
+
+# Chart colours per series: DEP blue and red first, then darker tones that keep
+# at least 3:1 against white. Sun yellow is too light for marks (1.47:1).
+SERIES_COLORS = {
+    "DataMasters": "#0638a8",
+    "AI Study Group": "#7a54a1",
+    "Open Track": "#ce1427",
+    "DEB Learning Sessions": "#047857",
+    "Data Presenters Online": "#0e7490",
+    "Kumustahan & Tambayan": "#b45309",
+    "Community Meetups": "#be185d",
+    "Talks & Workshops": "#5b6372",
+}
+SERIES_ORDER = [series.name for series in SERIES]
+INSIGHT_WINDOWS = {"Last 6 months": 6, "Last 12 months": 12}
+DEFAULT_INSIGHT_WINDOW = "Last 12 months"
+
+
+def _style_chart(fig, template, height=320):
+    fig.update_layout(
+        template=template,
+        height=height,
+        margin=dict(l=8, r=8, t=8, b=8),
+        plot_bgcolor="rgba(0,0,0,0)",
+        paper_bgcolor="rgba(0,0,0,0)",
+        font=dict(color="#1c2230"),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0, title=None),
+    )
+    return fig
+
+
+def _takeaway(text: str) -> None:
+    st.markdown(f'<p class="insight-takeaway">{html.escape(text)}</p>', unsafe_allow_html=True)
+
+
+def _change_label(change) -> str | None:
+    return None if change is None else f"{change * 100:+.0f}%"
+
+
+def render_insights_page(
+    df_past, feedback_df, speaker_aliases, plotly_template, member_history=None
+) -> None:
+    st.subheader("Insights")
+    st.caption(
+        "What DEP's events say about the community, each compared with the period before. "
+        "Attendance is Meetup's attendee count per event; medians keep a few very large "
+        "events from skewing the picture."
+    )
+    choice = st.segmented_control(
+        "Compare",
+        options=list(INSIGHT_WINDOWS),
+        default=DEFAULT_INSIGHT_WINDOW,
+        key="insights_window",
+    )
+    window = insights.make_window(INSIGHT_WINDOWS[choice or DEFAULT_INSIGHT_WINDOW])
+    before = f"vs the {window.months} months before"
+    events = insights.prepare_events(df_past)
+    if events.empty:
+        st.info("No past events yet, so there is nothing to compare.")
+        return
+
+    # 1. Trend
+    st.markdown('<div id="trend"></div>', unsafe_allow_html=True)
+    st.subheader("How are we trending?")
+    periods = insights.compare_periods(events, window)
+    _takeaway(insights.trend_takeaway(periods, window))
+    recent, prior = periods["recent"], periods["prior"]
+    median_change = insights.pct_change(recent["median_attendance"], prior["median_attendance"])
+    tiles = st.columns(4)
+    tiles[0].metric(
+        "Events", recent["events"], delta=recent["events"] - prior["events"], help=before
+    )
+    tiles[1].metric(
+        "Median attendance",
+        insights._fmt(recent["median_attendance"]),
+        delta=_change_label(median_change),
+        help=before,
+    )
+    tiles[2].metric(
+        "Total attendance",
+        f"{recent['total_attendance']:,}",
+        delta=f"{recent['total_attendance'] - prior['total_attendance']:+,}",
+        help=before,
+    )
+    tiles[3].metric(
+        "Active series",
+        recent["active_series"],
+        delta=recent["active_series"] - prior["active_series"],
+        help=before,
+    )
+    monthly = insights.monthly_activity(events, window)
+    medians = insights.monthly_median_attendance(events, window)
+    boundary = window.recent_start.tz_localize(None)
+    left, right = st.columns(2)
+    with left:
+        st.markdown("**Events per month, by series**")
+        fig = px.bar(
+            monthly,
+            x="month",
+            y="events",
+            color="series",
+            color_discrete_map=SERIES_COLORS,
+            category_orders={"series": SERIES_ORDER},
+            labels={"month": "", "events": "Events", "series": "Series"},
+        )
+        fig.add_vline(x=boundary, line_dash="dot", line_color="#5b6372")
+        st.plotly_chart(_style_chart(fig, plotly_template), width="stretch")
+    with right:
+        st.markdown("**Median attendance per month**")
+        fig = px.line(
+            medians,
+            x="month",
+            y="median_attendance",
+            markers=True,
+            labels={"month": "", "median_attendance": "Median attendance"},
+            hover_data={"events": True},
+        )
+        fig.update_traces(line=dict(color="#0638a8", width=3))
+        fig.add_vline(x=boundary, line_dash="dot", line_color="#5b6372")
+        st.plotly_chart(_style_chart(fig, plotly_template), width="stretch")
+    st.caption(f"The dotted line marks where the {window.label()} begin.")
+    render_member_growth(member_history, plotly_template)
+
+    # 2. Series
+    st.markdown('<div id="series"></div>', unsafe_allow_html=True)
+    st.subheader("Which series are growing or fading?")
+    scorecard = insights.series_scorecard(events, window)
+    _takeaway(insights.series_takeaway(scorecard))
+    if not scorecard.empty:
+        table = scorecard.assign(
+            **{
+                "Last held": scorecard["Last held"].dt.strftime("%b %d, %Y"),
+                # Text with "—" for no data; st.dataframe shows missing numbers as "None".
+                "Median attendance (recent)": scorecard["Median attendance (recent)"].map(
+                    lambda v: "—" if pd.isna(v) else insights._fmt(v)
+                ),
+                "Median attendance (before)": scorecard["Median attendance (before)"].map(
+                    lambda v: "—" if pd.isna(v) else insights._fmt(v)
+                ),
+                "Change": scorecard["Change"].map(
+                    lambda v: "—" if pd.isna(v) else f"{v * 100:+.0f}%"
+                ),
+                "Events": "/Meetup_Events?series=" + scorecard["slug"],
+            }
+        ).drop(columns="slug")
+        st.dataframe(
+            table,
+            hide_index=True,
+            width="stretch",
+            column_config={
+                "Events (recent)": st.column_config.NumberColumn(f"Events ({window.label()})"),
+                "Events (before)": st.column_config.NumberColumn("Events (before)"),
+                "Median attendance (recent)": st.column_config.TextColumn("Median attendance"),
+                "Median attendance (before)": st.column_config.TextColumn("Median (before)"),
+                "Change": st.column_config.TextColumn("Change"),
+                "Events": st.column_config.LinkColumn("Events", display_text="View events"),
+            },
+        )
+        st.caption(
+            f"Growing or slowing means median attendance moved by more than "
+            f"{insights.CHANGE_THRESHOLD:.0%} with at least {insights.MIN_EVENTS_TO_COMPARE} "
+            f"events in each period. Dormant means no event in "
+            f"{insights.DORMANT_AFTER_DAYS // 30} months."
+        )
+        timeline = events[events["when"] > window.prior_start].copy()
+        if not timeline.empty:
+            timeline["when"] = timeline["when"].dt.tz_localize(None)
+            timeline["attendance"] = timeline["attendance"].fillna(0)
+            st.markdown("**Every event, by series** (dot size is attendance)")
+            fig = px.scatter(
+                timeline,
+                x="when",
+                y="series",
+                size="attendance",
+                size_max=28,
+                color="series",
+                color_discrete_map=SERIES_COLORS,
+                category_orders={"series": SERIES_ORDER},
+                hover_name="Event Title",
+                labels={"when": "", "series": "", "attendance": "Attendees"},
+            )
+            fig.add_vline(x=boundary, line_dash="dot", line_color="#5b6372")
+            fig.update_layout(showlegend=False)
+            height = 80 + 44 * timeline["series"].nunique()
+            st.plotly_chart(_style_chart(fig, plotly_template, height=height), width="stretch")
+
+    # 3. Crowd
+    st.markdown('<div id="crowd"></div>', unsafe_allow_html=True)
+    st.subheader("What draws a crowd?")
+    _takeaway(insights.crowd_takeaway(events, window))
+    left, right = st.columns([3, 2])
+    with left:
+        st.markdown(f"**Best-attended events, {window.label()}**")
+        top = insights.top_events(events, window)
+        if top.empty:
+            st.info(f"No attendance figures for the {window.label()}.")
+        else:
+            render_responsive_table(
+                pd.DataFrame(
+                    {
+                        "Event": [
+                            format_event_link(t, u)
+                            for t, u in zip(top["Event Title"], top["Event URL"], strict=True)
+                        ],
+                        "Series": top["series"],
+                        "Date": top["when"].dt.strftime("%b %d, %Y"),
+                        "Attendees": top["attendance"].astype(int),
+                    }
+                ),
+                allow_html_columns=["Event"],
+            )
+    with right:
+        st.markdown("**Attendance by weekday, against each series' norm**")
+        by_weekday = insights.relative_attendance_by_weekday(events)
+        if by_weekday.empty:
+            st.info("Not enough events per weekday yet.")
+        else:
+            fig = px.bar(
+                by_weekday,
+                x="relative",
+                y="weekday",
+                orientation="h",
+                text=by_weekday["events"].map(lambda n: f"{n} events"),
+                labels={"relative": "× series median", "weekday": ""},
+            )
+            fig.update_traces(
+                marker_color="#0638a8", textposition="inside", insidetextanchor="start"
+            )
+            fig.update_traces(textfont=dict(color="#ffffff"))
+            fig.add_vline(x=1, line_dash="dot", line_color="#ce1427")
+            fig.update_xaxes(range=[0, max(1.5, float(by_weekday["relative"].max()) * 1.1)])
+            fig.update_yaxes(autorange="reversed")
+            st.plotly_chart(_style_chart(fig, plotly_template, height=300), width="stretch")
+        st.caption(
+            insights.weekday_takeaway(by_weekday)
+            + f" The dotted line is each series' usual crowd. All time, not just this period;"
+            f" weekdays with fewer than {insights.MIN_EVENTS_PER_WEEKDAY} events are left out."
+        )
+
+    # 4. Speakers
+    st.markdown('<div id="speakers"></div>', unsafe_allow_html=True)
+    st.subheader("Who's speaking?")
+    appearances = speaker_appearances(df_past, speaker_aliases)
+    pipeline = insights.speaker_pipeline(appearances)
+    _takeaway(insights.speaker_takeaway(pipeline, appearances))
+    with_speaker, total = insights.speaker_coverage(df_past)
+    if total and with_speaker < total:
+        st.caption(
+            f"{total - with_speaker} of {total} past events have no speaker listed on Meetup, "
+            f"so these figures cover {with_speaker} events. Adding speakers to the Meetup "
+            "posts fills them in."
+        )
+    left, right = st.columns(2)
+    with left:
+        st.markdown("**New and returning speakers per year**")
+        if pipeline.empty:
+            st.info("No speakers listed yet.")
+        else:
+            long = pipeline.melt(id_vars="year", var_name="kind", value_name="speakers")
+            long["kind"] = long["kind"].map({"first_time": "First time", "returning": "Returning"})
+            fig = px.bar(
+                long,
+                x="year",
+                y="speakers",
+                color="kind",
+                color_discrete_map={"First time": "#0638a8", "Returning": "#ce1427"},
+                labels={"year": "", "speakers": "Speakers", "kind": ""},
+            )
+            fig.update_xaxes(type="category")
+            st.plotly_chart(_style_chart(fig, plotly_template, height=300), width="stretch")
+    with right:
+        st.markdown(f"**Past speakers to invite back** (none in the {window.label()})")
+        invite = insights.invite_back(appearances, window)
+        if invite.empty:
+            st.info("Every past speaker has spoken recently.")
+        else:
+            render_responsive_table(invite)
+
+    # 5. Feedback
+    st.markdown('<div id="ratings"></div>', unsafe_allow_html=True)
+    st.subheader("What do attendees think?")
+    ratings = insights.ratings_by_series(events, feedback_df)
+    if ratings.empty:
+        st.info("No ratings yet. They appear here once attendees rate events on the Feedback page.")
+    else:
+        rated, held = int(ratings["Events rated"].sum()), len(events)
+        _takeaway(f"{rated} of {held} past events have at least one rating.")
+        render_responsive_table(ratings)
+
+
+def render_member_growth(member_history, plotly_template) -> None:
+    st.markdown("**Meetup members**")
+    if member_history is None or member_history.empty:
+        st.caption(
+            "Member counts are recorded once a day from the next data refresh; "
+            "a growth chart appears here once there are two days."
+        )
+        return
+    st.caption(insights.member_growth_takeaway(member_history))
+    if len(member_history) < 2:
+        return
+    fig = px.line(
+        member_history,
+        x="day",
+        y="member_count",
+        markers=len(member_history) <= 31,
+        labels={"day": "", "member_count": "Members"},
+    )
+    fig.update_traces(line=dict(color="#0638a8", width=3))
+    st.plotly_chart(_style_chart(fig, plotly_template, height=260), width="stretch")
+
+
+def render_speaker_directory(df_past, speaker_aliases) -> None:
+    st.markdown('<div id="speaker-directory"></div>', unsafe_allow_html=True)
+    st.subheader("Speaker directory")
+    speaker_board = build_speaker_leaderboard(df_past, speaker_aliases)
+    if speaker_board.empty:
+        st.info("No speaker data available yet.")
+        return
+    leader_cols = st.columns(3)
+    for idx, row in enumerate(speaker_board.head(3).to_dict(orient="records")):
+        with leader_cols[idx]:
+            st.markdown(
+                f"""
+                <div class="leader-card">
+                    <div class="leader-rank">Rank #{idx + 1}</div>
+                    <div class="leader-name">{sanitize_title(row["Speaker"])}</div>
+                    <div class="leader-count">{int(row["Sessions"])} sessions | avg attendance {int(row["Avg Attendance"])}</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+    selected_speaker = st.selectbox(
+        "Select a speaker",
+        options=speaker_board["Speaker"].tolist(),
+        key="speaker_event_selector",
+    )
+    selected_events = speaker_events(df_past, selected_speaker, speaker_aliases)
+    st.markdown(f"**Events facilitated by {sanitize_title(selected_speaker)}**")
+    if selected_events.empty:
+        st.info("No events found for this speaker.")
+        return
+    display = selected_events.copy()
+    display["Date and Time"] = pd.to_datetime(
+        display["Date and Time"], errors="coerce"
+    ).dt.strftime("%a, %b %d, %Y %I:%M %p")
+    display["Event Title"] = display.apply(
+        lambda row: format_event_link(row["Event Title"], row["Event URL"]), axis=1
+    )
+    if "Online?" in display.columns:
+        display["Online?"] = display["Online?"].apply(format_yes_no)
+    display = display.drop(columns=["Event URL", "Event ID", "Speakers Raw"], errors="ignore")
+    render_responsive_table(display, allow_html_columns=["Event Title"])
+
+
 SITE_TITLE = "DEP Events Hub"
 SITE_SUBTITLE = "Meetups, speaker bookings, feedback and community insights"
 
@@ -2037,7 +2668,6 @@ def main():
     pulse_source = dashboard["source"]
     pulse_saved_at = dashboard["saved_at"]
     feedback_df = load_feedback(FEEDBACK_DATA_PATH)
-    pulse = compute_pulse(member_count, df_up, df_past)
     logger.info("Dashboard data loaded. source=%s members=%s", pulse_source, member_count)
 
     st.markdown(
@@ -2188,53 +2818,65 @@ def main():
                 font-size: 0.8rem;
                 margin: 0;
             }
-            .pulse-wrap {
-                margin: 4px 0 18px 0;
-                background: linear-gradient(
-                    120deg,
-                    var(--dep-gradient-start) 0%,
-                    var(--dep-gradient-mid) 55%,
-                    var(--dep-gradient-end) 100%
-                );
-                color: #f8fafc;
-                border-top: 4px solid var(--dep-yellow);
-                border-radius: 16px;
-                padding: 16px 18px;
-                box-shadow: 0 12px 24px var(--dep-shadow-strong);
-            }
-            .pulse-title {
-                font-size: 0.85rem;
-                text-transform: uppercase;
-                letter-spacing: 1.1px;
-                opacity: 0.9;
-            }
-            .pulse-main {
-                display: flex;
-                align-items: baseline;
-                gap: 10px;
-                margin-top: 2px;
-            }
-            .pulse-score {
-                font-size: 2.5rem;
-                font-weight: 800;
-                line-height: 1;
-            }
-            .pulse-label {
-                font-size: 1rem;
+            .insight-takeaway {
+                font-size: 1.05rem;
                 font-weight: 600;
-                opacity: 0.95;
+                color: var(--dep-ink);
+                border-left: 4px solid var(--dep-yellow);
+                padding: 2px 0 2px 12px;
+                margin: 0 0 12px 0;
             }
-            .pulse-meta {
-                margin-top: 10px;
-                font-size: 0.88rem;
-                opacity: 0.95;
+            .landing-hero {
+                margin: 8px 0 4px 0;
+                padding: 28px 28px 20px 28px;
+                border-radius: 16px;
+                background: linear-gradient(120deg, var(--dep-blue-deep) 0%, var(--dep-blue) 100%);
+                border-top: 4px solid var(--dep-yellow);
+                color: #ffffff;
             }
-            .pulse-spark {
-                margin-top: 10px;
-                font-family: "Consolas", "Courier New", monospace;
-                font-size: 1.15rem;
+            .landing-eyebrow {
+                font-size: 0.8rem;
+                font-weight: 700;
                 letter-spacing: 1.2px;
-                opacity: 0.98;
+                text-transform: uppercase;
+                color: var(--dep-yellow);
+            }
+            .landing-title {
+                color: #ffffff !important;
+                font-size: 2.2rem !important;
+                font-weight: 800 !important;
+                margin: 6px 0 8px 0 !important;
+                padding: 0 !important;
+            }
+            .landing-lead {
+                max-width: 760px;
+                font-size: 1.05rem;
+                line-height: 1.55;
+                color: #ffffff;
+                margin: 0;
+            }
+            .st-key-landing_ctas {
+                margin: 4px 0 12px 0;
+            }
+            .st-key-landing_ctas a {
+                border: 1px solid var(--dep-blue);
+                border-radius: 999px;
+                padding: 4px 14px !important;
+            }
+            .landing-stat {
+                background: var(--dep-surface);
+                border: 1px solid var(--dep-border);
+                border-radius: 12px;
+                padding: 12px 14px;
+            }
+            .landing-stat-value {
+                font-size: 1.5rem;
+                font-weight: 800;
+                color: var(--dep-blue);
+            }
+            .landing-stat-label {
+                font-size: 0.85rem;
+                color: var(--dep-text-subtle);
             }
             .leader-card {
                 background: var(--dep-surface);
@@ -2287,7 +2929,7 @@ def main():
                 border-bottom: 1px solid var(--dep-border-soft);
                 vertical-align: top;
                 white-space: normal;
-                word-break: break-word;
+                overflow-wrap: break-word;
             }
             .dep-table tr:last-child td {
                 border-bottom: none;
@@ -2328,16 +2970,6 @@ def main():
                 .header-logo {
                     height: 2.8rem;
                 }
-                .pulse-score {
-                    font-size: 2rem;
-                }
-                .pulse-meta {
-                    font-size: 0.8rem;
-                }
-                .pulse-spark {
-                    font-size: 0.95rem;
-                    letter-spacing: 0.8px;
-                }
                 .dep-table {
                     font-size: 0.85rem;
                 }
@@ -2355,24 +2987,6 @@ def main():
     if viewport_width is not None:
         st.session_state["vw_param"] = viewport_width
 
-    if PAGE_VIEW == "all":
-        if PAGE_VIEW == "insights":
-            st.markdown(
-                f"""
-                <div class="pulse-wrap">
-                  <div class="pulse-title">Community Pulse Score</div>
-                  <div class="pulse-main">
-                    <div class="pulse-score">{pulse['score']}/100</div>
-                    <div class="pulse-label">{pulse['label']}</div>
-                  </div>
-                  <div class="pulse-meta">
-                    Community {pulse['community']} | Activity {pulse['activity']} | Attendance {pulse['attendance']} | Momentum {pulse['momentum']}
-                  </div>
-                  <div class="pulse-spark">Attendance trend: {pulse['sparkline']}</div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
     st.caption(f"Data source: {pulse_source} | Last refresh: {pulse_saved_at or 'n/a'}")
     if pulse_source == "Unavailable":
         st.error(
@@ -2384,16 +2998,35 @@ def main():
             "Showing snapshot data because live Meetup API is unavailable. "
             "Some metrics may be out of date."
         )
-    compact_view = st.toggle(
-        "Compact mobile view",
-        value=is_narrow,
-        help="Use shorter tables and tighter text for small screens.",
-        key="compact_view",
-    )
+    if PAGE_VIEW == "home":
+        render_landing_page(df_up, df_past, member_count)
+        compact_view = is_narrow
+    else:
+        compact_view = st.toggle(
+            "Compact mobile view",
+            value=is_narrow,
+            help="Use shorter tables and tighter text for small screens.",
+            key="compact_view",
+        )
 
     def render_meetup_events_section(feedback_df=None):
         st.markdown('<div id="events"></div>', unsafe_allow_html=True)
-        st.subheader("Meetup Events")
+        st.subheader("DEP Events")
+        st.caption(
+            "Every Data Engineering Pilipinas event, from DataMasters and AI Study Group "
+            "to Open Track and community meetups. Pick a series to see only its events."
+        )
+
+        series_options = [ALL_SERIES] + [series.name for series in SERIES]
+        requested_series = BY_SLUG.get((_query_param_value("series") or "").lower())
+        series_value = st.selectbox(
+            "Series",
+            options=series_options,
+            index=series_options.index(requested_series.name) if requested_series else 0,
+            key="events_series",
+        )
+        df_up_events = filter_events_by_series(df_up, series_value)
+        df_past_events = filter_events_by_series(df_past, series_value)
 
         feedback_by_event = {}
         feedback_counts = {}
@@ -2411,8 +3044,8 @@ def main():
         # The year/month filter browses the archive only. Applying it to
         # upcoming events hid every event scheduled in a later year.
         with tab1:
-            if not df_up.empty:
-                df_up_display = df_up.copy()
+            if not df_up_events.empty:
+                df_up_display = with_series(df_up_events)
                 date_fmt = "%a, %b %d, %Y" if compact_view else "%a, %b %d, %Y %I:%M %p"
                 df_up_display["Date and Time"] = pd.to_datetime(
                     df_up_display["Date and Time"]
@@ -2436,6 +3069,7 @@ def main():
                 if compact_view:
                     df_up_display = df_up_display[["Event Title", "Date and Time", "Feedback"]]
                 else:
+                    df_up_display.insert(1, "Series", df_up_display.pop("Series"))
                     df_up_display = df_up_display.drop(
                         columns=["Event URL", "Event ID", "Speakers Raw"], errors="ignore"
                     )
@@ -2446,21 +3080,28 @@ def main():
                 st.info("No upcoming events found.")
 
         with tab2:
-            available_years = event_years(df_past)
-            default_year = available_years[-1] if available_years else None
+            available_years = event_years(df_past_events)
+            year_options: list[Any] = [ALL_YEARS, *available_years]
+            # The archive opens on the latest year; a single series is short
+            # enough to show whole.
+            if series_value == ALL_SERIES and available_years:
+                default_year: Any = available_years[-1]
+            else:
+                default_year = ALL_YEARS
             year_col, month_col, reset_col = st.columns(3)
             year_value = year_col.selectbox(
                 "Filter year",
-                options=available_years,
-                index=len(available_years) - 1 if available_years else None,
+                options=year_options,
+                index=year_options.index(default_year),
+                key=f"events_year_{series_value}",
             )
             month_value = month_col.selectbox("Filter month", options=MONTH_FILTER_OPTIONS, index=0)
             if reset_col.button("Clear filters"):
                 year_value = default_year
                 month_value = MONTH_FILTER_OPTIONS[0]
-            df_past_filtered = filter_events_by_period(df_past, year_value, month_value)
+            df_past_filtered = filter_events_by_period(df_past_events, year_value, month_value)
             if not df_past_filtered.empty:
-                df_past_display = df_past_filtered.copy()
+                df_past_display = with_series(df_past_filtered)
                 df_past_display["Date and Time"] = pd.to_datetime(df_past_display["Date and Time"])
                 df_past_display = df_past_display.sort_values(
                     "Date and Time", ascending=False
@@ -2490,6 +3131,7 @@ def main():
                         ["Event Title", "Date and Time", "No. of Attendees", "Feedback"]
                     ]
                 else:
+                    df_past_display.insert(1, "Series", df_past_display.pop("Series"))
                     df_past_display = df_past_display.drop(
                         columns=["Event URL", "Event ID", "Speakers Raw"], errors="ignore"
                     )
@@ -2531,77 +3173,6 @@ def main():
         )
         render_responsive_table(display_df)
 
-    def render_home_event_preview():
-        st.markdown('<div id="event-preview"></div>', unsafe_allow_html=True)
-        st.subheader("Event Preview")
-
-        def _prepare_preview(df, *, include_attendance=False, upcoming=True):
-            if df.empty:
-                return pd.DataFrame()
-
-            out = df.copy()
-            out["Date and Time"] = pd.to_datetime(out["Date and Time"], errors="coerce")
-            out = out.dropna(subset=["Date and Time"])
-            out = out.sort_values("Date and Time", ascending=upcoming).head(3)
-            if out.empty:
-                return out
-
-            out["Event"] = out.apply(
-                lambda row: format_event_link(row["Event Title"], row["Event URL"]),
-                axis=1,
-            )
-            out["When"] = out["Date and Time"].dt.strftime("%a, %b %d, %Y")
-            columns = ["Event", "When"]
-            if "Speakers" in out.columns:
-                out["Speaker"] = out["Speakers"].fillna("").astype(str).str.strip()
-                columns.append("Speaker")
-            if include_attendance and "No. of Attendees" in out.columns:
-                out["Attendees"] = out["No. of Attendees"]
-                columns.append("Attendees")
-            return out[columns]
-
-        upcoming_preview = _prepare_preview(df_up, upcoming=True)
-        past_preview = _prepare_preview(df_past, include_attendance=True, upcoming=False)
-        upcoming_col, past_col = st.columns(2)
-
-        with upcoming_col:
-            st.markdown("**Up Next**")
-            if upcoming_preview.empty:
-                st.info("No upcoming events found.")
-            else:
-                render_responsive_table(upcoming_preview, allow_html_columns=["Event"])
-
-        with past_col:
-            st.markdown("**Recent Events**")
-            if past_preview.empty:
-                st.info("No past events found.")
-            else:
-                render_responsive_table(past_preview, allow_html_columns=["Event"])
-
-        if hasattr(st, "page_link"):
-            st.page_link("views/01_Meetup_Events.py", label="Open full Meetup Events page")
-
-    # --- Insights / Story ---
-    if PAGE_VIEW in ("all", "insights"):
-        st.markdown('<div id="insights"></div>', unsafe_allow_html=True)
-
-        st.markdown(
-            f"""
-            <div class="pulse-wrap">
-              <div class="pulse-title">Community Pulse Score</div>
-              <div class="pulse-main">
-                <div class="pulse-score">{pulse['score']}/100</div>
-                <div class="pulse-label">{pulse['label']}</div>
-              </div>
-              <div class="pulse-meta">
-                Community {pulse['community']} | Activity {pulse['activity']} | Attendance {pulse['attendance']} | Momentum {pulse['momentum']}
-              </div>
-              <div class="pulse-spark">Attendance trend: {pulse['sparkline']}</div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
     # --- Meetup Events ---
     if PAGE_VIEW == "events":
         render_meetup_events_section(feedback_df=feedback_df)
@@ -2623,225 +3194,15 @@ def main():
             bookings_df = load_event_bookings(EVENT_BOOKINGS_PATH)
             render_admin_booking_page(bookings_df)
 
-    if PAGE_VIEW in ("all", "insights"):
-        with st.expander("How Community Pulse Score works"):
-            st.markdown("""
-    The **Community Pulse Score** is a 0-100 health signal for this meetup community.
-
-    **Formula**
-    - Community size (25%): member count normalized to a 5,000-member benchmark.
-    - Activity (25%): upcoming events normalized to a 6-event benchmark.
-    - Attendance quality (30%): average past attendance normalized to an 80-attendee benchmark.
-    - Momentum (20%): trend signal from recent 3 events vs previous 3 events.
-
-    **Why it matters**
-    - It gives stakeholders a fast snapshot of community health.
-    - It combines both leading indicators (upcoming activity) and lagging indicators (attendance history).
-    - It helps prioritize action quickly: schedule more events, improve promotion, or optimize topics/speakers.
-
-    **Important note**
-    - This score supports decisions, but it should be read with the detailed KPIs and charts below.
-    """)
-
-        st.subheader("Community Insights")
-
-        if df_past.empty and df_up.empty:
-            st.info("No event data available yet. Check back later!")
-        else:
-            total_past = len(df_past)
-            total_upcoming = len(df_up)
-            attendance_series = df_past.get("No. of Attendees")
-            avg_attendance = safe_metric(attendance_series, agg="mean")
-            max_attendance = safe_metric(attendance_series, agg="max")
-            min_attendance = safe_metric(attendance_series, agg="min")
-
-            story = f"""
-            The **Data Engineering Pilipinas (DEP)** community now has over **{member_count:,} members**.  
-
-            We have hosted **{total_past} past events** so far.  
-            On average, each session gathered around **{avg_attendance} attendees**, 
-            with participation ranging between **{min_attendance} and {max_attendance}**.
-
-            Currently, there is/are **{total_upcoming} upcoming event/events** planned.  
-            The community continues to grow, showing consistent engagement from members and speakers.
-            """
-            st.markdown(story)
-
-            if not df_up.empty:
-                next_event = df_up.copy()
-                next_event["Date and Time"] = pd.to_datetime(
-                    next_event["Date and Time"], errors="coerce"
-                )
-                next_event = (
-                    next_event.dropna(subset=["Date and Time"]).sort_values("Date and Time").head(1)
-                )
-                next_event = next_event.iloc[0] if not next_event.empty else df_up.iloc[0]
-                next_dt = pd.to_datetime(next_event.get("Date and Time"), errors="coerce")
-                next_dt_str = (
-                    next_dt.strftime("%a, %b %d, %Y %I:%M %p") if pd.notna(next_dt) else "TBA"
-                )
-                speaker_text = ""
-                speaker_name = str(next_event.get("Speakers", "")).strip()
-                if speaker_name:
-                    speaker_text = f" | Speaker: **{speaker_name}**"
-                mode_text = format_event_mode(next_event.get("Online?"))
-                st.success(
-                    f"Next event: **[{next_event['Event Title']}]({next_event['Event URL']})** "
-                    f"on **{next_dt_str}** | **{mode_text}**{speaker_text}"
-                )
-
-    # --- Metrics ---
-    if PAGE_VIEW in ("all", "kpi"):
-        st.markdown('<div id="kpi"></div>', unsafe_allow_html=True)
-        st.subheader("KPI Overview")
-        c1, c2, c3, c4 = st.columns(4)
-        c1.metric("Total Members", member_count)
-        c2.metric("Upcoming Events", len(df_up) if not df_up.empty else 0)
-        c3.metric("Past Events", len(df_past) if not df_past.empty else 0)
-        c4.metric("Avg Past Attendance", safe_metric(df_past.get("No. of Attendees"), agg="mean"))
-
-    # --- Charts ---
-    if PAGE_VIEW in ("all", "analytics"):
-        st.markdown('<div id="analytics"></div>', unsafe_allow_html=True)
-        st.subheader("Event Analytics")
-
-        if not df_past.empty:
-            df_past["Date and Time"] = pd.to_datetime(df_past["Date and Time"])
-            df_past_sorted = df_past.sort_values("Date and Time").reset_index(drop=True)
-            df_past_sorted.index += 1
-
-            fig_attendance = px.line(
-                df_past_sorted,
-                x="Date and Time",
-                y="No. of Attendees",
-                title="Attendance Trend Over Time",
-                markers=True,
-                hover_data={"Event Title": True, "Date and Time": True, "No. of Attendees": True},
-            )
-            fig_attendance.update_layout(
-                template=plotly_template,
-                margin=dict(l=8, r=8, t=55, b=8),
-                title_x=0.01,
-                title_font_size=20,
-                plot_bgcolor="rgba(0,0,0,0)",
-                paper_bgcolor="rgba(0,0,0,0)",
-            )
-            fig_attendance.update_traces(
-                line=dict(color="#0638a8", width=3),
-                marker=dict(size=7),
-            )
-            st.plotly_chart(fig_attendance, use_container_width=True)
-
-            monthly = df_past_sorted.copy()
-            monthly["Year"] = monthly["Date and Time"].dt.year.astype(str)
-            monthly["Month"] = monthly["Date and Time"].dt.strftime("%b")
-            month_order = [
-                "Jan",
-                "Feb",
-                "Mar",
-                "Apr",
-                "May",
-                "Jun",
-                "Jul",
-                "Aug",
-                "Sep",
-                "Oct",
-                "Nov",
-                "Dec",
-            ]
-            monthly["Month"] = pd.Categorical(
-                monthly["Month"], categories=month_order, ordered=True
-            )
-            monthly_rollup = (
-                monthly.groupby(["Year", "Month"], observed=True)["No. of Attendees"]
-                .mean()
-                .reset_index(name="Avg Attendance")
-            )
-            monthly_rollup = monthly_rollup.sort_values(["Year", "Month"])
-
-            heatmap_data = monthly_rollup.pivot(
-                index="Year", columns="Month", values="Avg Attendance"
-            )
-            heatmap_data = heatmap_data.reindex(columns=month_order)
-            heatmap_data.index = pd.to_numeric(heatmap_data.index, errors="coerce")
-            heatmap_data = heatmap_data.sort_index(ascending=False)
-            heatmap_data.index = heatmap_data.index.astype("Int64").astype(str)
-
-            fig_heatmap = px.imshow(
-                heatmap_data,
-                color_continuous_scale="Blues",
-                aspect="auto",
-                title="Monthly Attendance Heatmap",
-                labels={"x": "Month", "y": "Year", "color": "Avg Attendance"},
-            )
-            fig_heatmap.update_layout(
-                template=plotly_template,
-                margin=dict(l=8, r=8, t=55, b=8),
-                title_x=0.01,
-                title_font_size=20,
-                plot_bgcolor="rgba(0,0,0,0)",
-                paper_bgcolor="rgba(0,0,0,0)",
-            )
-            fig_heatmap.update_traces(
-                hovertemplate="Year: %{y}<br>Month: %{x}<br>Avg Attendance: %{z:.1f}<extra></extra>"
-            )
-            st.plotly_chart(fig_heatmap, use_container_width=True)
-        else:
-            st.info("No past events available yet for trend and heatmap analytics.")
-
-    if PAGE_VIEW in ("all", "speakers"):
-        st.markdown('<div id="speakers"></div>', unsafe_allow_html=True)
-        st.subheader("Speaker Leaderboard")
-        speaker_board = build_speaker_leaderboard(df_past, speaker_aliases)
-        if speaker_board.empty:
-            st.info("No speaker data available yet.")
-        else:
-            leader_cols = st.columns(3)
-            top_rows = speaker_board.head(3).to_dict(orient="records")
-            for idx, row in enumerate(top_rows):
-                with leader_cols[idx]:
-                    st.markdown(
-                        f"""
-                        <div class="leader-card">
-                            <div class="leader-rank">Rank #{idx + 1}</div>
-                            <div class="leader-name">{sanitize_title(row["Speaker"])}</div>
-                            <div class="leader-count">{int(row["Sessions"])} sessions | avg attendance {int(row["Avg Attendance"])}</div>
-                        </div>
-                        """,
-                        unsafe_allow_html=True,
-                    )
-            if PAGE_VIEW == "speakers":
-                selected_speaker = st.selectbox(
-                    "Select a speaker",
-                    options=speaker_board["Speaker"].tolist(),
-                    key="speaker_event_selector",
-                )
-                selected_events = speaker_events(df_past, selected_speaker, speaker_aliases)
-                st.markdown(f"**Events facilitated by {sanitize_title(selected_speaker)}**")
-                if selected_events.empty:
-                    st.info("No events found for this speaker.")
-                else:
-                    speaker_events_display = selected_events.copy()
-                    speaker_events_display["Date and Time"] = pd.to_datetime(
-                        speaker_events_display["Date and Time"], errors="coerce"
-                    ).dt.strftime("%a, %b %d, %Y %I:%M %p")
-                    speaker_events_display["Event Title"] = speaker_events_display.apply(
-                        lambda row: format_event_link(row["Event Title"], row["Event URL"]),
-                        axis=1,
-                    )
-                    if "Online?" in speaker_events_display.columns:
-                        speaker_events_display["Online?"] = speaker_events_display["Online?"].apply(
-                            format_yes_no
-                        )
-                    speaker_events_display = speaker_events_display.drop(
-                        columns=["Event URL", "Event ID", "Speakers Raw"], errors="ignore"
-                    )
-                    render_responsive_table(
-                        speaker_events_display, allow_html_columns=["Event Title"]
-                    )
-
-    if PAGE_VIEW == "all":
-        render_home_event_preview()
+    if PAGE_VIEW == "insights":
+        render_insights_page(
+            df_past,
+            feedback_df,
+            speaker_aliases,
+            plotly_template,
+            member_history=load_member_history(SNAPSHOT_PATH),
+        )
+        render_speaker_directory(df_past, speaker_aliases)
 
     st.markdown(
         '<div class="footer-text">Copyright © 2026 Katherine Bulac for Data Engineering Pilipinas Community.</div>',

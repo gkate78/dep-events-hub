@@ -5,12 +5,14 @@ Streamlit analytics app for Data Engineering Pilipinas Meetup data, powered by M
 **Live demo:** https://meetup-dashboard.apps.vibecamp.ph/
 
 ## What this app does
-- Pulls upcoming and past events from Meetup GraphQL.
-- Tracks attendance trends, monthly heatmap, KPI metrics, and speaker leaderboard.
+- Home is a landing page: what the hub is, the problem it solves, each event series with its next or latest event, and the next events.
+- Pulls upcoming and past events from Meetup GraphQL and groups them into series by title (DataMasters, AI Study Group, Open Track, DEB Learning Sessions, Data Presenters Online, Kumustahan & Tambayan, Community Meetups, Talks & Workshops); rules are in `src/meetup_dashboard/series.py`.
+- The Events page filters by series; `/Meetup_Events?series=<slug>` (e.g. `series=datamasters`) opens it filtered.
+- Insights page built around questions: how DEP is trending, which series are growing or fading, what draws a crowd, who is speaking and what attendees think, each compared with the previous 6 or 12 months and summed up in one sentence. Calculations are in `src/meetup_dashboard/insights.py`.
+- Records the Meetup member count once a day (Manila time) in the `member_counts` table of the snapshot database, and charts membership growth on Insights from the second day. Needs a SQLite `SNAPSHOT_PATH`, as in production.
 - Provides a speaker dropdown with event details for each selected facilitator.
 - Includes a community feedback page where attendees signed in with Google rate each past event once.
 - Includes a Booking Calendar page for the full DEP schedule and speaker booking requests, with popup booking form validation and preserved entries on invalid submit.
-- Computes a weighted `Community Pulse Score` for quick health monitoring.
 - Uses resilient data loading with retries and snapshot fallback.
 - Preserves raw speaker values for audit, separates co-speakers joined by commas/`and`/`&`, normalizes harmless formatting differences, and excludes missing placeholders (for example: `nan`, `none`, `null`, `-`) from ranking.
 
@@ -315,17 +317,18 @@ src/meetup_dashboard/
   ├── __init__.py
   ├── app.py                # Streamlit app UI + data loading
   ├── bookings.py           # Speaker booking persistence and conflict helpers
-  ├── metrics.py            # Speaker leaderboard and pulse scoring
+  ├── insights.py           # Insights page calculations and takeaways
+  ├── metrics.py            # Speaker names, leaderboard and pulse scoring
   ├── navigation.py         # Site pages and the header menu
   └── snapshot.py           # Snapshot refresh helper
 meetup.py                  # Root Streamlit entrypoint: registers the pages
 fetch_snapshot.py          # Root snapshot fetch wrapper
 views/00_Home.py           # Home page (served at /)
 views/01_Meetup_Events.py
-views/02_KPI_Overview.py
+views/02_KPI_Overview.py   # Old URL, opens Insights
 views/03_Insights.py
-views/04_Analytics.py
-views/05_Speakers.py
+views/04_Analytics.py      # Old URL, opens Insights
+views/05_Speakers.py       # Old URL, opens Insights
 views/06_Feedback.py       # Dedicated Feedback page entrypoint
 views/07_Booking_Calendar.py # Dedicated Booking Calendar page entrypoint
 views/08_Admin.py          # Moderator booking management page
