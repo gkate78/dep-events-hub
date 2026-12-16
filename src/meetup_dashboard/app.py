@@ -2910,6 +2910,7 @@ def main():
                 border: 1px solid var(--dep-border);
                 border-radius: 12px;
                 padding: 12px 14px;
+                text-align: center;
             }
             .landing-stat-value {
                 font-size: 1.5rem;
