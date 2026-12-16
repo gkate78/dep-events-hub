@@ -9,11 +9,4 @@ import meetup  # noqa: F401
 os.environ["DEP_PAGE"] = "admin"
 st.session_state["DEP_PAGE"] = "admin"
 
-try:
-    st.sidebar.image(
-        os.path.join(os.path.dirname(__file__), "..", "assets", "dep_logo.png"), width=120
-    )
-except Exception:
-    pass
-
 meetup.main()
