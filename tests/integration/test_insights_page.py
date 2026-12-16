@@ -13,7 +13,7 @@ def test_next_event_shows_its_format(offline_dashboard, online, label):
     past = event("100", "Last Meetup", now - timedelta(days=30), **{"No. of Attendees": 30})
     offline_dashboard(upcoming=[upcoming], past=[past])
 
-    at = run_page("pages/03_Insights.py")
+    at = run_page("views/03_Insights.py")
 
     next_event = [s.value for s in at.success if s.value.startswith("Next event:")]
     assert len(next_event) == 1

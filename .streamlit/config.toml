@@ -1,7 +1,18 @@
+# Colours come from the DEP logo (assets/dep_logo.png): blue #0638a8, red #ce1427,
+# sun yellow #fcd116 and near-black #0f0f0f. Yellow is too light for text on white
+# (1.47:1), so it is used only for accents and backgrounds behind dark text.
 [theme]
 base = "light"
-primaryColor = "#1d4ed8"
-backgroundColor = "#f8fbff"
+primaryColor = "#0638a8"
+backgroundColor = "#f5f7fc"
 secondaryBackgroundColor = "#ffffff"
-textColor = "#0f172a"
+textColor = "#1c2230"
+linkColor = "#0638a8"
+redColor = "#ce1427"
+blueColor = "#0638a8"
+yellowColor = "#fcd116"
+borderColor = "#d6deee"
 font = "sans serif"
+headingFontWeights = [800, 700, 700, 600, 600, 600]
+baseRadius = "medium"
+buttonRadius = "full"

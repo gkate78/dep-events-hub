@@ -26,7 +26,8 @@ The app uses a fixed light Streamlit theme so the interface stays readable on de
   - Popup booking form for speaker slots on available calendar dates
   - Form entries are preserved on invalid submission, and email input is validated before save
 - **Moderator booking management**:
-  - The Admin page is available when `ADMIN_PASSWORD` is configured
+  - The Admin page is available when Google sign-in with `MODERATOR_EMAILS`, or `ADMIN_PASSWORD`, is configured
+  - Moderators sign in on the Admin page itself; the app has no sidebar
   - Signed-in moderators can filter booking requests and persist status changes
 - **Success snapshot** from the persisted feedback store: top events by average rating.
 

@@ -6,7 +6,7 @@ from pages_harness import event, page_text, run_page
 
 from meetup_dashboard import app as dashboard
 
-PAGE = "pages/07_Booking_Calendar.py"
+PAGE = "views/07_Booking_Calendar.py"
 
 
 @pytest.fixture

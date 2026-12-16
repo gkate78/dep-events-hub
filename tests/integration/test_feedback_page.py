@@ -6,7 +6,7 @@ from pages_harness import event, run_page
 from meetup_dashboard import app as dashboard
 from meetup_dashboard.feedback import load_feedback
 
-PAGE = "pages/06_Feedback.py"
+PAGE = "views/06_Feedback.py"
 
 
 @pytest.fixture

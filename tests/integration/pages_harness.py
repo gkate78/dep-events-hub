@@ -32,7 +32,7 @@ def event(event_id: str, title: str, when: datetime, **extra: Any) -> dict[str, 
 
 
 def run_page(page: str, query_params: dict[str, str] | None = None) -> AppTest:
-    """Run a page script (``meetup.py`` or ``pages/...``) once and return it."""
+    """Run a page script (``meetup.py`` or ``views/...``) once and return it."""
     at = AppTest.from_file(str(ROOT_DIR / page), default_timeout=60)
     at.query_params["vw"] = "1200"
     for key, value in (query_params or {}).items():
