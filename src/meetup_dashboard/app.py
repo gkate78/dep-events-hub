@@ -96,9 +96,11 @@ from .moderators import (
     passwords_match,
 )
 from .navigation import HOME, NAV_ENABLED_KEY, NAV_ITEMS, NavGroup
+from .series import BY_SLUG, SERIES, series_for_title
 
 
-def sanitize_title(title):
+def clean_title(title):
+    """Title text without emojis or line breaks. Escape it for where it goes."""
     # Remove emojis
     emoji_pattern = re.compile(
         "["
@@ -112,9 +114,13 @@ def sanitize_title(title):
         flags=re.UNICODE,
     )
     clean = emoji_pattern.sub(r"", str(title))
-    clean = clean.replace("\t", " ").replace("\n", " ").strip()
-    clean = clean.replace("[", "\\[").replace("]", "\\]").replace("|", "\\|").replace("`", "\\`")
-    return clean
+    return clean.replace("\t", " ").replace("\n", " ").strip()
+
+
+def sanitize_title(title):
+    """``clean_title`` escaped for Markdown (links, tables, list items)."""
+    clean = clean_title(title)
+    return clean.replace("[", "\\[").replace("]", "\\]").replace("|", "\\|").replace("`", "\\`")
 
 
 def _query_param_value(name: str) -> str | None:
@@ -1281,6 +1287,55 @@ def render_calendar_booking_grid(
 MONTH_FILTER_OPTIONS = ["All"] + [pd.Timestamp(2000, m, 1).strftime("%B") for m in range(1, 13)]
 
 
+def with_series(df):
+    """Return a copy of ``df`` with a "Series" column derived from the title."""
+    out = df.copy()
+    titles = out["Event Title"] if "Event Title" in out.columns else pd.Series("", index=out.index)
+    out["Series"] = [series_for_title(title).name for title in titles]
+    return out
+
+
+def filter_events_by_series(df, series_name):
+    """Keep events in the named series; ``ALL_SERIES`` keeps everything."""
+    if df is None or df.empty or series_name == ALL_SERIES:
+        return df
+    return df[with_series(df)["Series"] == series_name]
+
+
+def series_overview(df_up, df_past) -> list[dict[str, Any]]:
+    """Per-series counts with the next and latest event, in ``SERIES`` order.
+
+    Series with no events at all are left out.
+    """
+    frames = []
+    for df, upcoming in ((df_up, True), (df_past, False)):
+        if df is not None and not df.empty:
+            part = with_series(df)
+            part["_when"] = pd.to_datetime(part["Date and Time"], errors="coerce", utc=True)
+            part["_upcoming"] = upcoming
+            frames.append(part)
+    if not frames:
+        return []
+    events = pd.concat(frames, ignore_index=True)
+    overview = []
+    for series in SERIES:
+        rows = events[events["Series"] == series.name]
+        if rows.empty:
+            continue
+        upcoming_rows = rows[rows["_upcoming"]].dropna(subset=["_when"]).sort_values("_when")
+        past_rows = rows[~rows["_upcoming"]].dropna(subset=["_when"]).sort_values("_when")
+        overview.append(
+            {
+                "series": series,
+                "total": len(rows),
+                "upcoming": len(upcoming_rows),
+                "next": upcoming_rows.iloc[0] if not upcoming_rows.empty else None,
+                "latest": past_rows.iloc[-1] if not past_rows.empty else None,
+            }
+        )
+    return overview
+
+
 def event_years(df) -> list[int]:
     """Return the distinct years with a parseable event date, oldest first."""
     if df is None or df.empty or "Date and Time" not in df.columns:
@@ -1289,17 +1344,23 @@ def event_years(df) -> list[int]:
     return sorted(int(year) for year in years.unique())
 
 
+ALL_YEARS = "All years"
+ALL_SERIES = "All series"
+
+
 def filter_events_by_period(df, year, month_name="All"):
     """Keep events in ``year`` and, unless ``month_name`` is "All", that month.
 
-    Rows without a parseable date are dropped. A missing year yields no rows.
+    ``year`` may be ``ALL_YEARS`` to keep every year. Rows without a parseable
+    date are dropped. A missing year yields no rows.
     """
     if df is None or df.empty or year is None:
         return df.iloc[0:0] if df is not None else pd.DataFrame()
     out = df.copy()
     out["Date and Time"] = pd.to_datetime(out["Date and Time"], errors="coerce")
     out = out.dropna(subset=["Date and Time"])
-    out = out[out["Date and Time"].dt.year == int(year)]
+    if year != ALL_YEARS:
+        out = out[out["Date and Time"].dt.year == int(year)]
     if month_name != "All":
         month_number = MONTH_FILTER_OPTIONS.index(month_name)
         out = out[out["Date and Time"].dt.month == month_number]
@@ -1307,7 +1368,8 @@ def filter_events_by_period(df, year, month_name="All"):
 
 
 def format_event_link(title, url):
-    safe_title = html.escape(sanitize_title(title))
+    # HTML, not Markdown: Markdown escapes would show as "\|" inside the link.
+    safe_title = html.escape(clean_title(title))
     raw_url = str(url).strip()
     parsed = urlparse(raw_url)
     safe_url = raw_url if parsed.scheme in {"http", "https"} else "#"
@@ -1970,6 +2032,167 @@ def render_header_nav() -> None:
                 st.page_link(item.path, label=item.title)
 
 
+MEETUP_GROUP_URL = f"https://www.meetup.com/{URLNAME}/"
+
+# What each page is for, shown on the landing page. Keep in step with NAV_ITEMS.
+HUB_SECTIONS: tuple[tuple[str, str, str], ...] = (
+    (
+        "views/01_Meetup_Events.py",
+        "Events",
+        "Every DEP event, upcoming and past, filterable by series, with links to Meetup.",
+    ),
+    (
+        "views/07_Booking_Calendar.py",
+        "Booking Calendar",
+        "See which dates are open and request a speaking slot. Moderators review each request.",
+    ),
+    (
+        "views/06_Feedback.py",
+        "Feedback",
+        "Rate the events you joined, once per event, after signing in with Google.",
+    ),
+    (
+        "views/03_Insights.py",
+        "Insights",
+        "Community Pulse score, KPIs, attendance trends and the speaker leaderboard.",
+    ),
+)
+
+
+def nav_link(path: str, label: str, **kwargs: Any) -> None:
+    """A page link, left out when the page runs without the site navigation."""
+    if st.session_state.get(NAV_ENABLED_KEY):
+        st.page_link(path, label=label, **kwargs)
+
+
+def _event_date(row) -> str:
+    when = pd.to_datetime(row.get("Date and Time"), errors="coerce")
+    return "" if pd.isna(when) else when.strftime("%b %d, %Y")
+
+
+def render_landing_page(df_up, df_past, member_count) -> None:
+    overview = series_overview(df_up, df_past)
+    named_series = [item for item in overview if item["series"].pattern is not None]
+
+    st.markdown(
+        """
+        <section class="landing-hero">
+            <div class="landing-eyebrow">Data Engineering Pilipinas</div>
+            <h1 class="landing-title">Every DEP event, in one place</h1>
+            <p class="landing-lead">
+                DataMasters, AI Study Group, Open Track, learning sessions, kumustahan and
+                community meetups. See what's coming, catch up on past sessions, offer to
+                speak and rate the events you joined.
+            </p>
+        </section>
+        """,
+        unsafe_allow_html=True,
+    )
+    with st.container(key="landing_ctas", horizontal=True, gap="small"):
+        nav_link("views/01_Meetup_Events.py", "See all events")
+        nav_link("views/07_Booking_Calendar.py", "Offer a talk")
+        nav_link("views/06_Feedback.py", "Rate an event")
+
+    next_event = None
+    if df_up is not None and not df_up.empty:
+        upcoming = df_up.assign(
+            _when=pd.to_datetime(df_up["Date and Time"], errors="coerce", utc=True)
+        ).dropna(subset=["_when"])
+        if not upcoming.empty:
+            next_event = upcoming.sort_values("_when").iloc[0]
+    stats = [
+        (f"{int(member_count):,}" if member_count else "n/a", "Meetup members"),
+        (f"{0 if df_past is None else len(df_past):,}", "Events hosted"),
+        (str(len(named_series)), "Event series"),
+        (_event_date(next_event) if next_event is not None else "TBA", "Next event"),
+    ]
+    stat_cols = st.columns(len(stats))
+    for col, (value, label) in zip(stat_cols, stats, strict=True):
+        col.markdown(
+            f'<div class="landing-stat"><div class="landing-stat-value">{html.escape(value)}'
+            f'</div><div class="landing-stat-label">{label}</div></div>',
+            unsafe_allow_html=True,
+        )
+
+    st.subheader("Why a hub?")
+    st.markdown(
+        "DEP runs many series at once, and each event is announced in its own Meetup post. "
+        "That makes it hard to see what's coming, find past sessions from one series, offer "
+        "to speak, or tell organizers how a session went. The hub brings those together:"
+    )
+    why_cols = st.columns(3)
+    for col, (title, body) in zip(
+        why_cols,
+        (
+            ("One schedule", "Upcoming and past events from every series, grouped by series."),
+            ("A way to speak", "Open dates on a calendar, and a request form moderators review."),
+            ("Feedback that sticks", "One rating per person per event, shown next to the event."),
+        ),
+        strict=True,
+    ):
+        with col.container(border=True):
+            st.markdown(f"**{title}**")
+            st.caption(body)
+
+    st.subheader("Event series")
+    if not overview:
+        st.info("No events loaded yet.")
+    for start in range(0, len(overview), 3):
+        cols = st.columns(3)
+        for col, item in zip(cols, overview[start : start + 3], strict=False):
+            series = item["series"]
+            with col.container(border=True, key=f"series_card_{series.slug}"):
+                st.markdown(f"**{series.name}**")
+                count = f"{item['total']} event{'s' if item['total'] != 1 else ''}"
+                if item["upcoming"]:
+                    count += f" · {item['upcoming']} upcoming"
+                st.caption(f"{count}. {series.blurb}")
+                highlight = item["next"] if item["next"] is not None else item["latest"]
+                if highlight is not None:
+                    prefix = "Next" if item["next"] is not None else "Latest"
+                    title = str(highlight.get("Event Title", ""))
+                    st.markdown(
+                        f"{prefix}: {format_event_link(title, highlight.get('Event URL', ''))}"
+                        f" · {_event_date(highlight)}",
+                        unsafe_allow_html=True,
+                    )
+                nav_link(
+                    "views/01_Meetup_Events.py",
+                    f"View {series.name} events",
+                    query_params={"series": series.slug},
+                )
+
+    st.subheader("Explore the hub")
+    explore_cols = st.columns(len(HUB_SECTIONS))
+    for col, (path, label, body) in zip(explore_cols, HUB_SECTIONS, strict=True):
+        with col.container(border=True):
+            st.markdown(f"**{label}**")
+            st.caption(body)
+            nav_link(path, f"Open {label}")
+
+    st.subheader("Up next")
+    if next_event is None:
+        st.info(
+            "No upcoming events are posted yet. New events appear here as soon as they're "
+            f"on [Meetup]({MEETUP_GROUP_URL})."
+        )
+    else:
+        upcoming_rows = (
+            with_series(df_up)
+            .assign(_when=pd.to_datetime(df_up["Date and Time"], errors="coerce", utc=True))
+            .dropna(subset=["_when"])
+            .sort_values("_when")
+            .head(3)
+        )
+        for _, row in upcoming_rows.iterrows():
+            title = str(row.get("Event Title", ""))
+            st.markdown(
+                f"**{_event_date(row)}** · {format_event_link(title, row.get('Event URL', ''))}"
+                f" · {row['Series']}",
+                unsafe_allow_html=True,
+            )
+
+
 SITE_TITLE = "DEP Events Hub"
 SITE_SUBTITLE = "Meetups, speaker bookings, feedback and community insights"
 
@@ -2188,6 +2411,58 @@ def main():
                 font-size: 0.8rem;
                 margin: 0;
             }
+            .landing-hero {
+                margin: 8px 0 4px 0;
+                padding: 28px 28px 20px 28px;
+                border-radius: 16px;
+                background: linear-gradient(120deg, var(--dep-blue-deep) 0%, var(--dep-blue) 100%);
+                border-top: 4px solid var(--dep-yellow);
+                color: #ffffff;
+            }
+            .landing-eyebrow {
+                font-size: 0.8rem;
+                font-weight: 700;
+                letter-spacing: 1.2px;
+                text-transform: uppercase;
+                color: var(--dep-yellow);
+            }
+            .landing-title {
+                color: #ffffff !important;
+                font-size: 2.2rem !important;
+                font-weight: 800 !important;
+                margin: 6px 0 8px 0 !important;
+                padding: 0 !important;
+            }
+            .landing-lead {
+                max-width: 760px;
+                font-size: 1.05rem;
+                line-height: 1.55;
+                color: #ffffff;
+                margin: 0;
+            }
+            .st-key-landing_ctas {
+                margin: 4px 0 12px 0;
+            }
+            .st-key-landing_ctas a {
+                border: 1px solid var(--dep-blue);
+                border-radius: 999px;
+                padding: 4px 14px !important;
+            }
+            .landing-stat {
+                background: var(--dep-surface);
+                border: 1px solid var(--dep-border);
+                border-radius: 12px;
+                padding: 12px 14px;
+            }
+            .landing-stat-value {
+                font-size: 1.5rem;
+                font-weight: 800;
+                color: var(--dep-blue);
+            }
+            .landing-stat-label {
+                font-size: 0.85rem;
+                color: var(--dep-text-subtle);
+            }
             .pulse-wrap {
                 margin: 4px 0 18px 0;
                 background: linear-gradient(
@@ -2287,7 +2562,7 @@ def main():
                 border-bottom: 1px solid var(--dep-border-soft);
                 vertical-align: top;
                 white-space: normal;
-                word-break: break-word;
+                overflow-wrap: break-word;
             }
             .dep-table tr:last-child td {
                 border-bottom: none;
@@ -2384,16 +2659,35 @@ def main():
             "Showing snapshot data because live Meetup API is unavailable. "
             "Some metrics may be out of date."
         )
-    compact_view = st.toggle(
-        "Compact mobile view",
-        value=is_narrow,
-        help="Use shorter tables and tighter text for small screens.",
-        key="compact_view",
-    )
+    if PAGE_VIEW == "home":
+        render_landing_page(df_up, df_past, member_count)
+        compact_view = is_narrow
+    else:
+        compact_view = st.toggle(
+            "Compact mobile view",
+            value=is_narrow,
+            help="Use shorter tables and tighter text for small screens.",
+            key="compact_view",
+        )
 
     def render_meetup_events_section(feedback_df=None):
         st.markdown('<div id="events"></div>', unsafe_allow_html=True)
-        st.subheader("Meetup Events")
+        st.subheader("DEP Events")
+        st.caption(
+            "Every Data Engineering Pilipinas event, from DataMasters and AI Study Group "
+            "to Open Track and community meetups. Pick a series to see only its events."
+        )
+
+        series_options = [ALL_SERIES] + [series.name for series in SERIES]
+        requested_series = BY_SLUG.get((_query_param_value("series") or "").lower())
+        series_value = st.selectbox(
+            "Series",
+            options=series_options,
+            index=series_options.index(requested_series.name) if requested_series else 0,
+            key="events_series",
+        )
+        df_up_events = filter_events_by_series(df_up, series_value)
+        df_past_events = filter_events_by_series(df_past, series_value)
 
         feedback_by_event = {}
         feedback_counts = {}
@@ -2411,8 +2705,8 @@ def main():
         # The year/month filter browses the archive only. Applying it to
         # upcoming events hid every event scheduled in a later year.
         with tab1:
-            if not df_up.empty:
-                df_up_display = df_up.copy()
+            if not df_up_events.empty:
+                df_up_display = with_series(df_up_events)
                 date_fmt = "%a, %b %d, %Y" if compact_view else "%a, %b %d, %Y %I:%M %p"
                 df_up_display["Date and Time"] = pd.to_datetime(
                     df_up_display["Date and Time"]
@@ -2436,6 +2730,7 @@ def main():
                 if compact_view:
                     df_up_display = df_up_display[["Event Title", "Date and Time", "Feedback"]]
                 else:
+                    df_up_display.insert(1, "Series", df_up_display.pop("Series"))
                     df_up_display = df_up_display.drop(
                         columns=["Event URL", "Event ID", "Speakers Raw"], errors="ignore"
                     )
@@ -2446,21 +2741,28 @@ def main():
                 st.info("No upcoming events found.")
 
         with tab2:
-            available_years = event_years(df_past)
-            default_year = available_years[-1] if available_years else None
+            available_years = event_years(df_past_events)
+            year_options: list[Any] = [ALL_YEARS, *available_years]
+            # The archive opens on the latest year; a single series is short
+            # enough to show whole.
+            if series_value == ALL_SERIES and available_years:
+                default_year: Any = available_years[-1]
+            else:
+                default_year = ALL_YEARS
             year_col, month_col, reset_col = st.columns(3)
             year_value = year_col.selectbox(
                 "Filter year",
-                options=available_years,
-                index=len(available_years) - 1 if available_years else None,
+                options=year_options,
+                index=year_options.index(default_year),
+                key=f"events_year_{series_value}",
             )
             month_value = month_col.selectbox("Filter month", options=MONTH_FILTER_OPTIONS, index=0)
             if reset_col.button("Clear filters"):
                 year_value = default_year
                 month_value = MONTH_FILTER_OPTIONS[0]
-            df_past_filtered = filter_events_by_period(df_past, year_value, month_value)
+            df_past_filtered = filter_events_by_period(df_past_events, year_value, month_value)
             if not df_past_filtered.empty:
-                df_past_display = df_past_filtered.copy()
+                df_past_display = with_series(df_past_filtered)
                 df_past_display["Date and Time"] = pd.to_datetime(df_past_display["Date and Time"])
                 df_past_display = df_past_display.sort_values(
                     "Date and Time", ascending=False
@@ -2490,6 +2792,7 @@ def main():
                         ["Event Title", "Date and Time", "No. of Attendees", "Feedback"]
                     ]
                 else:
+                    df_past_display.insert(1, "Series", df_past_display.pop("Series"))
                     df_past_display = df_past_display.drop(
                         columns=["Event URL", "Event ID", "Speakers Raw"], errors="ignore"
                     )

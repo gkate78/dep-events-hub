@@ -37,3 +37,19 @@ def test_month_filter_options_map_names_to_month_numbers():
     assert MONTH_FILTER_OPTIONS[0] == "All"
     assert MONTH_FILTER_OPTIONS.index("January") == 1
     assert MONTH_FILTER_OPTIONS.index("December") == 12
+
+
+def test_filter_events_by_period_can_keep_every_year():
+    from meetup_dashboard.app import ALL_YEARS
+
+    assert filter_events_by_period(EVENTS, ALL_YEARS)["Event ID"].tolist() == ["1", "2", "3"]
+    assert filter_events_by_period(EVENTS, ALL_YEARS, "March")["Event ID"].tolist() == ["1", "2"]
+
+
+def test_event_links_show_pipes_and_brackets_as_written():
+    # Regression: Markdown escapes inside the HTML link showed as "\|" on the page.
+    from meetup_dashboard.app import format_event_link
+
+    link = format_event_link("🚀 Data Viz | DataMasters [Ep 22] <b>", "https://www.meetup.com/x/")
+    assert ">Data Viz | DataMasters [Ep 22] &lt;b&gt;</a>" in link
+    assert format_event_link("Title", "javascript:alert(1)").startswith('<a href="#"')

@@ -30,7 +30,7 @@ def test_past_tab_year_filter_defaults_to_latest_past_year(offline_dashboard):
 
     at = run_page("views/01_Meetup_Events.py")
 
-    year_filter = at.selectbox[0]
+    year_filter = at.selectbox(key="events_year_All series")
     assert year_filter.label == "Filter year"
     assert year_filter.value == (now - timedelta(days=30)).year
     assert not any("Older Meetup" in md.value for md in at.tabs[1].markdown)
