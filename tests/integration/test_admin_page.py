@@ -5,7 +5,7 @@ from pages_harness import event, page_text, run_page
 
 from meetup_dashboard import app as dashboard
 
-PAGE = "pages/08_Admin.py"
+PAGE = "views/08_Admin.py"
 PASSWORD = "correct-horse-battery"
 
 

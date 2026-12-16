@@ -320,15 +320,15 @@ src/meetup_dashboard/
   └── snapshot.py           # Snapshot refresh helper
 meetup.py                  # Root Streamlit entrypoint: registers the pages
 fetch_snapshot.py          # Root snapshot fetch wrapper
-pages/00_Home.py           # Home page (served at /)
-pages/01_Meetup_Events.py
-pages/02_KPI_Overview.py
-pages/03_Insights.py
-pages/04_Analytics.py
-pages/05_Speakers.py
-pages/06_Feedback.py       # Dedicated Feedback page entrypoint
-pages/07_Booking_Calendar.py # Dedicated Booking Calendar page entrypoint
-pages/08_Admin.py          # Moderator booking management page
+views/00_Home.py           # Home page (served at /)
+views/01_Meetup_Events.py
+views/02_KPI_Overview.py
+views/03_Insights.py
+views/04_Analytics.py
+views/05_Speakers.py
+views/06_Feedback.py       # Dedicated Feedback page entrypoint
+views/07_Booking_Calendar.py # Dedicated Booking Calendar page entrypoint
+views/08_Admin.py          # Moderator booking management page
 docs/
 tests/
 .github/workflows/ci.yml

@@ -13,7 +13,7 @@ def test_upcoming_tab_lists_events_in_a_later_year(offline_dashboard):
     past_event = event("100", "Recent Meetup", now - timedelta(days=60), **{"No. of Attendees": 40})
     offline_dashboard(upcoming=[next_year_event], past=[past_event])
 
-    at = run_page("pages/01_Meetup_Events.py")
+    at = run_page("views/01_Meetup_Events.py")
 
     upcoming_tab, past_tab = at.tabs[0], at.tabs[1]
     assert any("Next Year Meetup" in md.value for md in upcoming_tab.markdown)
@@ -28,7 +28,7 @@ def test_past_tab_year_filter_defaults_to_latest_past_year(offline_dashboard):
     latest = event("102", "Latest Meetup", now - timedelta(days=30), **attended)
     offline_dashboard(upcoming=[], past=[older, latest])
 
-    at = run_page("pages/01_Meetup_Events.py")
+    at = run_page("views/01_Meetup_Events.py")
 
     year_filter = at.selectbox[0]
     assert year_filter.label == "Filter year"

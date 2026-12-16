@@ -1,7 +1,9 @@
 """Site navigation shared by the entry script and the header menu.
 
 Paths are relative to the repository root, the entry script's directory, which is
-how ``st.Page`` and ``st.page_link`` resolve them.
+how ``st.Page`` and ``st.page_link`` resolve them. The page files live in ``views/``,
+not ``pages/``: Streamlit treats a ``pages/`` folder as its old automatic navigation,
+and a page opened directly by URL would then skip this menu.
 """
 
 from __future__ import annotations
@@ -26,22 +28,22 @@ class NavGroup:
 
 
 # The header's title links home, so Home is not repeated in the menu.
-HOME = NavPage("pages/00_Home.py", "Home")
+HOME = NavPage("views/00_Home.py", "Home")
 
 NAV_ITEMS: tuple[NavPage | NavGroup, ...] = (
-    NavPage("pages/01_Meetup_Events.py", "Events"),
-    NavPage("pages/07_Booking_Calendar.py", "Booking Calendar"),
-    NavPage("pages/06_Feedback.py", "Feedback"),
+    NavPage("views/01_Meetup_Events.py", "Events"),
+    NavPage("views/07_Booking_Calendar.py", "Booking Calendar"),
+    NavPage("views/06_Feedback.py", "Feedback"),
     NavGroup(
         "Insights",
         (
-            NavPage("pages/02_KPI_Overview.py", "KPI Overview"),
-            NavPage("pages/03_Insights.py", "Insights"),
-            NavPage("pages/04_Analytics.py", "Analytics"),
-            NavPage("pages/05_Speakers.py", "Speakers"),
+            NavPage("views/02_KPI_Overview.py", "KPI Overview"),
+            NavPage("views/03_Insights.py", "Insights"),
+            NavPage("views/04_Analytics.py", "Analytics"),
+            NavPage("views/05_Speakers.py", "Speakers"),
         ),
     ),
-    NavPage("pages/08_Admin.py", "Admin"),
+    NavPage("views/08_Admin.py", "Admin"),
 )
 
 

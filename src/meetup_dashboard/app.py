@@ -2579,7 +2579,7 @@ def main():
                 render_responsive_table(past_preview, allow_html_columns=["Event"])
 
         if hasattr(st, "page_link"):
-            st.page_link("pages/01_Meetup_Events.py", label="Open full Meetup Events page")
+            st.page_link("views/01_Meetup_Events.py", label="Open full Meetup Events page")
 
     # --- Insights / Story ---
     if PAGE_VIEW in ("all", "insights"):

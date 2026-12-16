@@ -3,8 +3,8 @@ from datetime import UTC, datetime, timedelta
 from pages_harness import event, page_text, run_page
 from streamlit.testing.v1 import AppTest
 
-# URL paths Streamlit gave the pages/ files before the top navigation; links to
-# them (e.g. /Booking_Calendar?book=...) must keep working.
+# URL paths the page files had before the top navigation; links to them
+# (e.g. /Booking_Calendar?book=...) must keep working.
 FILE_PAGE_URLS = {
     "Meetup_Events",
     "KPI_Overview",
@@ -59,7 +59,7 @@ def test_navigation_opens_the_booking_calendar(offline_dashboard):
     )
 
     at = run_page("meetup.py")
-    at.switch_page("pages/07_Booking_Calendar.py").run()
+    at.switch_page("views/07_Booking_Calendar.py").run()
 
     assert not at.exception, [item.value for item in at.exception]
     assert at.session_state["DEP_PAGE"] == "calendar"
@@ -104,7 +104,17 @@ def test_pages_run_on_their_own_leave_the_menu_out(offline_dashboard):
         past=[event("100", "Recent Meetup", now - timedelta(days=30), **{"No. of Attendees": 40})],
     )
 
-    at = run_page("pages/07_Booking_Calendar.py")
+    at = run_page("views/07_Booking_Calendar.py")
 
     assert "DEP Events Hub" in page_text(at)
     assert "Events" not in [label for label, _, _ in _header_links(at)]
+
+
+def test_page_files_are_not_in_a_pages_directory():
+    # Streamlit treats a pages/ folder next to the entry script as its old automatic
+    # navigation: opening /Booking_Calendar directly then ran the page on its own,
+    # with Streamlit's sidebar and without the DEP header menu.
+    from pages_harness import ROOT_DIR
+
+    assert not (ROOT_DIR / "pages").exists()
+    assert (ROOT_DIR / "views" / "07_Booking_Calendar.py").exists()
