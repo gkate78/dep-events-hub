@@ -1,0 +1,373 @@
+"""Calculations behind the Insights page. Pure pandas, no Streamlit.
+
+Every comparison is between two windows of equal length: the most recent
+``months`` before ``now`` and the ``months`` before that. Attendance is
+summarised with medians so a few very large events do not dominate.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+import pandas as pd
+
+from .series import SERIES, series_for_title
+
+EVENT_TZ = "Asia/Manila"
+DORMANT_AFTER_DAYS = 180
+CHANGE_THRESHOLD = 0.15  # +/-15% median attendance counts as growing or slowing
+MIN_EVENTS_TO_COMPARE = 3  # per window, before a series is called growing or slowing
+MIN_EVENTS_PER_WEEKDAY = 8  # to show a weekday in the chart
+MIN_EVENTS_FOR_WEEKDAY_TAKEAWAY = 10  # to name a weekday in the sentence
+WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+
+@dataclass(frozen=True)
+class Window:
+    now: pd.Timestamp
+    months: int
+
+    @property
+    def recent_start(self) -> pd.Timestamp:
+        return self.now - pd.DateOffset(months=self.months)
+
+    @property
+    def prior_start(self) -> pd.Timestamp:
+        return self.now - pd.DateOffset(months=2 * self.months)
+
+    def label(self) -> str:
+        return f"last {self.months} months"
+
+
+def make_window(months: int, now: Any = None) -> Window:
+    stamp = pd.Timestamp.now(tz=EVENT_TZ) if now is None else pd.Timestamp(now)
+    if stamp.tzinfo is None:
+        stamp = stamp.tz_localize(EVENT_TZ)
+    return Window(now=stamp.tz_convert(EVENT_TZ), months=months)
+
+
+def prepare_events(df_past) -> pd.DataFrame:
+    """Past events with a parsed local time, numeric attendance and a series name."""
+    columns = ["Event ID", "Event Title", "Event URL", "when", "attendance", "series"]
+    if df_past is None or df_past.empty:
+        return pd.DataFrame(columns=columns)
+    out = df_past.copy()
+    out["when"] = pd.to_datetime(out["Date and Time"], errors="coerce", utc=True).dt.tz_convert(
+        EVENT_TZ
+    )
+    out["attendance"] = pd.to_numeric(out.get("No. of Attendees"), errors="coerce")
+    out["series"] = [series_for_title(title).name for title in out["Event Title"]]
+    for column in ("Event ID", "Event URL"):
+        if column not in out.columns:
+            out[column] = ""
+    return out.dropna(subset=["when"]).sort_values("when").reset_index(drop=True)
+
+
+def _recent(events: pd.DataFrame, window: Window) -> pd.DataFrame:
+    return events[(events["when"] > window.recent_start) & (events["when"] <= window.now)]
+
+
+def _prior(events: pd.DataFrame, window: Window) -> pd.DataFrame:
+    return events[(events["when"] > window.prior_start) & (events["when"] <= window.recent_start)]
+
+
+def _median(values: pd.Series) -> float | None:
+    values = values.dropna()
+    return None if values.empty else float(values.median())
+
+
+def pct_change(new: float | None, old: float | None) -> float | None:
+    if new is None or old is None or old == 0:
+        return None
+    return (new - old) / old
+
+
+def compare_periods(events: pd.DataFrame, window: Window) -> dict[str, dict[str, Any]]:
+    """Headline numbers for the recent window and the one before it."""
+    result = {}
+    for name, part in (("recent", _recent(events, window)), ("prior", _prior(events, window))):
+        result[name] = {
+            "events": len(part),
+            "median_attendance": _median(part["attendance"]),
+            "total_attendance": int(part["attendance"].fillna(0).sum()),
+            "active_series": int(part["series"].nunique()),
+        }
+    return result
+
+
+def monthly_activity(events: pd.DataFrame, window: Window) -> pd.DataFrame:
+    """Events and median attendance per calendar month, per series, over both windows."""
+    part = events[(events["when"] > window.prior_start) & (events["when"] <= window.now)].copy()
+    if part.empty:
+        return pd.DataFrame(columns=["month", "series", "events", "median_attendance"])
+    part["month"] = part["when"].dt.tz_localize(None).dt.to_period("M").dt.to_timestamp()
+    return (
+        part.groupby(["month", "series"], as_index=False)
+        .agg(events=("Event Title", "size"), median_attendance=("attendance", "median"))
+        .sort_values(["month", "series"])
+    )
+
+
+def monthly_median_attendance(events: pd.DataFrame, window: Window) -> pd.DataFrame:
+    part = events[(events["when"] > window.prior_start) & (events["when"] <= window.now)].copy()
+    if part.empty:
+        return pd.DataFrame(columns=["month", "median_attendance", "events"])
+    part["month"] = part["when"].dt.tz_localize(None).dt.to_period("M").dt.to_timestamp()
+    return part.groupby("month", as_index=False).agg(
+        median_attendance=("attendance", "median"), events=("Event Title", "size")
+    )
+
+
+def series_status(recent_n: int, prior_n: int, change: float | None, last_held, window) -> str:
+    if last_held is None or last_held < window.now - pd.Timedelta(days=DORMANT_AFTER_DAYS):
+        return "Dormant"
+    if prior_n == 0:
+        return "New"
+    if recent_n < MIN_EVENTS_TO_COMPARE or prior_n < MIN_EVENTS_TO_COMPARE or change is None:
+        return "Too few events"
+    if change >= CHANGE_THRESHOLD:
+        return "Growing"
+    if change <= -CHANGE_THRESHOLD:
+        return "Slowing"
+    return "Steady"
+
+
+def series_scorecard(events: pd.DataFrame, window: Window) -> pd.DataFrame:
+    """One row per series that has ever run, in ``SERIES`` order."""
+    rows = []
+    recent, prior = _recent(events, window), _prior(events, window)
+    for series in SERIES:
+        everything = events[events["series"] == series.name]
+        if everything.empty:
+            continue
+        r = recent[recent["series"] == series.name]
+        p = prior[prior["series"] == series.name]
+        median_recent, median_prior = _median(r["attendance"]), _median(p["attendance"])
+        change = pct_change(median_recent, median_prior)
+        last_held = everything["when"].max()
+        rows.append(
+            {
+                "Series": series.name,
+                "slug": series.slug,
+                "Events (recent)": len(r),
+                "Events (before)": len(p),
+                "Median attendance (recent)": median_recent,
+                "Median attendance (before)": median_prior,
+                "Change": change,
+                "Last held": last_held,
+                "Status": series_status(len(r), len(p), change, last_held, window),
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def top_events(events: pd.DataFrame, window: Window, n: int = 8) -> pd.DataFrame:
+    return _recent(events, window).dropna(subset=["attendance"]).nlargest(n, "attendance")
+
+
+def relative_attendance_by_weekday(events: pd.DataFrame) -> pd.DataFrame:
+    """Attendance on each weekday relative to the event's own series median.
+
+    Comparing within series keeps the answer fair: Tuesday looks weak overall only
+    because Beginner Tambayan, a small hangout, runs on Tuesdays. Weekdays with
+    fewer than ``MIN_EVENTS_PER_WEEKDAY`` events are left out.
+    """
+    part = events.dropna(subset=["attendance"]).copy()
+    part = part[part["attendance"] > 0]
+    if part.empty:
+        return pd.DataFrame(columns=["weekday", "events", "relative"])
+    series_median = part.groupby("series")["attendance"].transform("median")
+    part["relative"] = part["attendance"] / series_median
+    part["weekday"] = part["when"].dt.day_name()
+    grouped = part.groupby("weekday", as_index=False).agg(
+        events=("relative", "size"), relative=("relative", "median")
+    )
+    grouped = grouped[grouped["events"] >= MIN_EVENTS_PER_WEEKDAY]
+    grouped["order"] = grouped["weekday"].map(WEEKDAYS.index)
+    return grouped.sort_values("order").drop(columns="order").reset_index(drop=True)
+
+
+def speaker_pipeline(appearances: pd.DataFrame) -> pd.DataFrame:
+    """Per year: people speaking for the first time and people returning."""
+    if appearances is None or appearances.empty:
+        return pd.DataFrame(columns=["year", "first_time", "returning"])
+    part = appearances.copy()
+    part["when"] = pd.to_datetime(part["Date and Time"], errors="coerce", utc=True)
+    part = part.dropna(subset=["when"])
+    part["year"] = part["when"].dt.tz_convert(EVENT_TZ).dt.year
+    first_year = part.groupby("Speaker Key")["year"].min()
+    per_year = part.drop_duplicates(["Speaker Key", "year"]).copy()
+    per_year["first"] = per_year["Speaker Key"].map(first_year) == per_year["year"]
+    out = per_year.groupby("year").agg(
+        first_time=("first", "sum"), returning=("first", lambda s: int((~s).sum()))
+    )
+    return out.reset_index().astype(int)
+
+
+def invite_back(appearances: pd.DataFrame, window: Window, n: int = 6) -> pd.DataFrame:
+    """Past speakers who have not spoken in the recent window, best-attended first."""
+    columns = ["Speaker", "Talks", "Best attendance", "Last spoke"]
+    if appearances is None or appearances.empty:
+        return pd.DataFrame(columns=columns)
+    part = appearances.copy()
+    part["when"] = pd.to_datetime(part["Date and Time"], errors="coerce", utc=True)
+    part["attendance"] = pd.to_numeric(part["No. of Attendees"], errors="coerce")
+    grouped = part.groupby("Speaker Key").agg(
+        Speaker=("Canonical Speaker", "first"),
+        Talks=("when", "size"),
+        best=("attendance", "max"),
+        last=("when", "max"),
+    )
+    cutoff = window.recent_start.tz_convert("UTC")
+    grouped = grouped[grouped["last"] <= cutoff]
+    grouped = grouped.sort_values(["best", "Talks"], ascending=False).head(n)
+    grouped["Best attendance"] = grouped["best"].fillna(0).astype(int)
+    grouped["Last spoke"] = grouped["last"].dt.tz_convert(EVENT_TZ).dt.strftime("%b %Y")
+    return grouped[columns].reset_index(drop=True)
+
+
+def speaker_coverage(df_past) -> tuple[int, int]:
+    """(events with a speaker listed, all past events)."""
+    if df_past is None or df_past.empty:
+        return 0, 0
+    listed = df_past.get("Speakers", pd.Series("", index=df_past.index))
+    with_speaker = int((listed.fillna("").astype(str).str.strip() != "").sum())
+    return with_speaker, len(df_past)
+
+
+def ratings_by_series(events: pd.DataFrame, feedback_df) -> pd.DataFrame:
+    columns = ["Series", "Average rating", "Ratings", "Events rated", "Events held"]
+    if feedback_df is None or feedback_df.empty or events.empty:
+        return pd.DataFrame(columns=columns)
+    ratings = feedback_df.copy()
+    ratings["rating"] = pd.to_numeric(ratings["rating"], errors="coerce")
+    ratings["event_id"] = ratings["event_id"].astype(str).str.strip()
+    ratings = ratings.dropna(subset=["rating"])
+    ids = events.assign(event_id=events["Event ID"].astype(str).str.strip())
+    joined = ratings.merge(ids[["event_id", "series"]], on="event_id", how="inner")
+    if joined.empty:
+        return pd.DataFrame(columns=columns)
+    rows = []
+    for series in SERIES:
+        rated = joined[joined["series"] == series.name]
+        if rated.empty:
+            continue
+        rows.append(
+            {
+                "Series": series.name,
+                "Average rating": round(float(rated["rating"].mean()), 1),
+                "Ratings": len(rated),
+                "Events rated": rated["event_id"].nunique(),
+                "Events held": int((ids["series"] == series.name).sum()),
+            }
+        )
+    return pd.DataFrame(rows, columns=columns)
+
+
+# ---------------------------------------------------------------- takeaways
+
+
+def _fmt(value: float | None) -> str:
+    if value is None:
+        return "n/a"
+    return f"{value:.0f}" if float(value).is_integer() else f"{value:.1f}"
+
+
+def _pct(change: float) -> str:
+    return f"{abs(change) * 100:.0f}%"
+
+
+def trend_takeaway(periods: dict[str, dict[str, Any]], window: Window) -> str:
+    recent, prior = periods["recent"], periods["prior"]
+    if recent["events"] == 0:
+        return f"No events were held in the {window.label()}."
+    text = (
+        f"{recent['events']} events in the {window.label()}, "
+        f"against {prior['events']} in the {window.months} months before."
+    )
+    change = pct_change(recent["median_attendance"], prior["median_attendance"])
+    if change is not None:
+        direction = "up" if change > 0 else "down"
+        text += (
+            f" Median attendance is {_fmt(recent['median_attendance'])}, "
+            f"{direction} {_pct(change)} from {_fmt(prior['median_attendance'])}."
+        )
+    return text
+
+
+def series_takeaway(scorecard: pd.DataFrame) -> str:
+    if scorecard.empty:
+        return "No series data yet."
+    parts = []
+    moving = scorecard[scorecard["Status"].isin(["Growing", "Slowing"])].dropna(subset=["Change"])
+    if not moving.empty:
+        row = moving.loc[moving["Change"].abs().idxmax()]
+        direction = "up" if row["Change"] > 0 else "down"
+        parts.append(
+            f"{row['Series']} attendance is {direction} {_pct(row['Change'])} "
+            f"(median {_fmt(row['Median attendance (recent)'])}, "
+            f"was {_fmt(row['Median attendance (before)'])})."
+        )
+    dormant = scorecard[scorecard["Status"] == "Dormant"]["Series"].tolist()
+    if dormant:
+        names = " or ".join(dormant) if len(dormant) <= 2 else ", ".join(dormant)
+        parts.append(f"No {names} sessions in the last {DORMANT_AFTER_DAYS // 30} months.")
+    return " ".join(parts) or "Every series is holding steady."
+
+
+def crowd_takeaway(events: pd.DataFrame, window: Window) -> str:
+    recent = _recent(events, window).dropna(subset=["attendance"])
+    if recent.empty:
+        return f"No attendance figures for the {window.label()}."
+    overall = float(recent["attendance"].median())
+    by_series = recent.groupby("series")["attendance"].agg(["size", "median"])
+    by_series = by_series[by_series["size"] >= 3]
+    if by_series.empty:
+        return f"Median attendance in the {window.label()} is {_fmt(overall)}."
+    best = by_series["median"].idxmax()
+    return (
+        f"{best} draw the biggest crowds: median {_fmt(by_series.loc[best, 'median'])}, "
+        f"against {_fmt(overall)} across all events in the {window.label()}."
+    )
+
+
+def weekday_takeaway(by_weekday: pd.DataFrame) -> str:
+    if by_weekday.empty:
+        return "Not enough events per weekday to compare yet."
+    usual = by_weekday.loc[by_weekday["events"].idxmax()]
+    text = f"Most events run on {usual['weekday']} ({int(usual['events'])})."
+    solid = by_weekday[by_weekday["events"] >= MIN_EVENTS_FOR_WEEKDAY_TAKEAWAY].copy()
+    solid["gap"] = (solid["relative"] - 1).abs()
+    solid = solid[solid["gap"] > CHANGE_THRESHOLD]
+    if solid.empty:
+        return text + " Compared within each series, no weekday stands out."
+    row = solid.loc[solid["gap"].idxmax()]
+    return text + (
+        f" {row['weekday']} events draw {row['relative']:.1f}× their series' typical crowd "
+        f"({int(row['events'])} events), compared within each series."
+    )
+
+
+def member_growth_takeaway(history: pd.DataFrame) -> str:
+    """One sentence on recorded membership; ``history`` has day and member_count."""
+    if history is None or history.empty:
+        return "No member counts recorded yet."
+    first, last = history.iloc[0], history.iloc[-1]
+    latest = f"{int(last['member_count']):,} members on {last['day']:%b %d, %Y}"
+    if len(history) < 2:
+        return f"{latest}, the first day recorded. A growth chart appears from the second day."
+    change = int(last["member_count"]) - int(first["member_count"])
+    direction = "up" if change >= 0 else "down"
+    return f"{latest}, {direction} {abs(change):,} since {first['day']:%b %d, %Y}."
+
+
+def speaker_takeaway(pipeline: pd.DataFrame, appearances: pd.DataFrame) -> str:
+    if pipeline.empty or appearances is None or appearances.empty:
+        return "No speakers are listed on past events yet."
+    latest = pipeline.iloc[-1]
+    talks = appearances.groupby("Speaker Key").size()
+    return (
+        f"{int(latest['first_time'])} people spoke for the first time in {int(latest['year'])}. "
+        f"{int((talks >= 2).sum())} of {len(talks)} speakers have spoken more than once."
+    )

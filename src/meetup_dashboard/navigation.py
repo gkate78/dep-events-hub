@@ -34,16 +34,16 @@ NAV_ITEMS: tuple[NavPage | NavGroup, ...] = (
     NavPage("views/01_Meetup_Events.py", "Events"),
     NavPage("views/07_Booking_Calendar.py", "Booking Calendar"),
     NavPage("views/06_Feedback.py", "Feedback"),
-    NavGroup(
-        "Insights",
-        (
-            NavPage("views/02_KPI_Overview.py", "KPI Overview"),
-            NavPage("views/03_Insights.py", "Insights"),
-            NavPage("views/04_Analytics.py", "Analytics"),
-            NavPage("views/05_Speakers.py", "Speakers"),
-        ),
-    ),
+    NavPage("views/03_Insights.py", "Insights"),
     NavPage("views/08_Admin.py", "Admin"),
+)
+
+# Pages merged into Insights. They stay registered so old links and bookmarks
+# (/KPI_Overview, /Analytics, /Speakers) still open, showing the Insights page.
+LEGACY_PAGES: tuple[NavPage, ...] = (
+    NavPage("views/02_KPI_Overview.py", "KPI Overview"),
+    NavPage("views/04_Analytics.py", "Analytics"),
+    NavPage("views/05_Speakers.py", "Speakers"),
 )
 
 
@@ -51,4 +51,4 @@ def all_pages() -> list[NavPage]:
     pages: list[NavPage] = [HOME]
     for item in NAV_ITEMS:
         pages.extend(item.pages if isinstance(item, NavGroup) else (item,))
-    return pages
+    return pages + list(LEGACY_PAGES)
