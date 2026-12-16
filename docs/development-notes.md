@@ -144,6 +144,14 @@ Use these when a question calls for a specific kind of story.
 
 **Takeaway:** Measure how far down the screen the main content starts before deciding what to cut. Settings that affect one page don't belong at the top of every page. Test the empty case: pandas behaves differently on an empty DataFrame.
 
+### 11. The phone detection that never worked
+
+**Problem:** The Events page is meant to switch to compact tables on phones. The app learns the screen width from a `?vw=` value that a small script adds to the page address. On the live site the address never had it, so every visitor was treated as a 1200px desktop. Streamlit runs `components.html` inside a sandboxed iframe, so the script measured and reloaded only that iframe (`about:srcdoc?vw=358`), never the page.
+
+**What I did:** Found the cause by listing the page's frames with Playwright. The script now adds a small script to the parent page, which measures the real window width and reloads once with `?vw=` while keeping the other parameters. The width is then kept in session state, because switching pages drops the query string and would otherwise reload the page on every click. Turning compact view on for real phones also revealed a crash when a snapshot has no "No. of Attendees" column, so compact tables now keep only the columns that exist.
+
+**Takeaway:** A feature that runs without errors can still do nothing, so check its effect on the live site at the device size it targets. Remember that Streamlit's HTML components run in an iframe, not in the page.
+
 ---
 
 ## Things I'd do differently

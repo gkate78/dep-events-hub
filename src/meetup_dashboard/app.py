@@ -137,29 +137,64 @@ def _query_param_value(name: str) -> str | None:
     return value or None
 
 
-def ensure_client_preferences() -> tuple[str, int | None]:
-    raw_vw = _query_param_value("vw")
+VIEWPORT_STATE_KEY = "vw_param"
+DEFAULT_VIEWPORT_WIDTH = 1200
+
+# components.html runs this inside a sandboxed iframe, so it adds a script to
+# the parent page: from there it reads the real window width and reloads the
+# page with ?vw=<width>, keeping the other query parameters. Run from the
+# iframe itself, it measured and reloaded only the iframe.
+_VIEWPORT_PROBE = """
+<script>
+  try {
+    const page = window.parent;
+    if (!new URLSearchParams(page.location.search).get("vw")) {
+      const probe = page.document.createElement("script");
+      probe.textContent = `
+        (() => {
+          const params = new URLSearchParams(window.location.search);
+          if (params.get("vw")) return;
+          params.set("vw", String(window.innerWidth));
+          window.location.replace(
+            window.location.pathname + "?" + params.toString() + window.location.hash
+          );
+        })();
+      `;
+      page.document.head.appendChild(probe);
+    }
+  } catch (error) {
+    // The parent page can't be reached; the app keeps its default width.
+  }
+</script>
+"""
+
+
+def _parse_viewport_width(raw_value) -> int | None:
     try:
-        viewport_width = int(raw_vw) if raw_vw is not None else None
+        width = int(raw_value) if raw_value is not None else None
     except (TypeError, ValueError):
-        viewport_width = None
+        return None
+    return width if width and width > 0 else None
 
-    if viewport_width is None:
-        viewport_width = viewport_width or 1200
-        components.html(
-            """
-            <script>
-              const params = new URLSearchParams(window.location.search);
-              if (!params.get("vw")) {
-                params.set("vw", window.innerWidth);
-                window.location.search = params.toString();
-              }
-            </script>
-            """,
-            height=0,
-        )
 
-    return "light", viewport_width
+def ensure_client_preferences() -> tuple[str, int | None]:
+    """Return the theme and the browser's window width in pixels.
+
+    The width comes from ?vw=, which the probe adds on the first load of a
+    visit. It is kept in session state because switching pages drops the
+    query string, and probing again would reload the page each time.
+    """
+    viewport_width = _parse_viewport_width(_query_param_value("vw"))
+    if viewport_width is not None:
+        st.session_state[VIEWPORT_STATE_KEY] = viewport_width
+        return "light", viewport_width
+
+    remembered = _parse_viewport_width(st.session_state.get(VIEWPORT_STATE_KEY))
+    if remembered is not None:
+        return "light", remembered
+
+    components.html(_VIEWPORT_PROBE, height=0)
+    return "light", DEFAULT_VIEWPORT_WIDTH
 
 
 def safe_rerun() -> None:
@@ -1342,6 +1377,15 @@ def render_calendar_booking_grid(
 
 
 MONTH_FILTER_OPTIONS = ["All"] + [pd.Timestamp(2000, m, 1).strftime("%B") for m in range(1, 13)]
+
+
+def compact_columns(df, columns):
+    """Keep the listed columns that exist, in order, for the compact tables.
+
+    Snapshots can lack a column such as "No. of Attendees", and compact view
+    must not fail because of it.
+    """
+    return df[[column for column in columns if column in df.columns]]
 
 
 def with_series(df):
@@ -3027,8 +3071,6 @@ def main():
     render_header(logo)
 
     is_narrow = viewport_width is not None and viewport_width < 800
-    if viewport_width is not None:
-        st.session_state["vw_param"] = viewport_width
 
     if pulse_source == "Unavailable":
         st.error(
@@ -3111,7 +3153,9 @@ def main():
 
                 df_up_display["Feedback"] = df_up_display.apply(_event_feedback_cell, axis=1)
                 if compact_view:
-                    df_up_display = df_up_display[["Event Title", "Date and Time", "Feedback"]]
+                    df_up_display = compact_columns(
+                        df_up_display, ["Event Title", "Date and Time", "Feedback"]
+                    )
                 else:
                     df_up_display.insert(1, "Series", df_up_display.pop("Series"))
                     df_up_display = df_up_display.drop(
@@ -3171,9 +3215,10 @@ def main():
 
                 df_past_display["Feedback"] = df_past_display.apply(_event_feedback_cell, axis=1)
                 if compact_view:
-                    df_past_display = df_past_display[
-                        ["Event Title", "Date and Time", "No. of Attendees", "Feedback"]
-                    ]
+                    df_past_display = compact_columns(
+                        df_past_display,
+                        ["Event Title", "Date and Time", "No. of Attendees", "Feedback"],
+                    )
                 else:
                     df_past_display.insert(1, "Series", df_past_display.pop("Series"))
                     df_past_display = df_past_display.drop(
