@@ -1,21 +1,70 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from pages_harness import event, run_page
+from pages_harness import event, page_text, run_page
 
 
-@pytest.mark.parametrize(("online", "label"), [(True, "Online"), (False, "In-person")])
-def test_next_event_shows_its_format(offline_dashboard, online, label):
-    # Regression: the "Online?" value is a NumPy boolean in the DataFrame, so
-    # an ``is True`` check reported every next event as "TBA".
-    now = datetime.now(UTC)
-    upcoming = event("900", "Next Meetup", now + timedelta(days=14), **{"Online?": online})
-    past = event("100", "Last Meetup", now - timedelta(days=30), **{"No. of Attendees": 30})
-    offline_dashboard(upcoming=[upcoming], past=[past])
+def _past(event_id, title, days_ago, attendees, **extra):
+    when = datetime.now(UTC) - timedelta(days=days_ago)
+    return event(event_id, title, when, **{"No. of Attendees": attendees, **extra})
+
+
+@pytest.fixture
+def two_years(offline_dashboard):
+    offline_dashboard(
+        upcoming=[],
+        past=[
+            # DataMasters: 3 episodes a year, attendance halves.
+            _past("1", "A | DataMasters Episode 1", 500, 40),
+            _past("2", "B | DataMasters Episode 2", 450, 44),
+            _past("3", "C | DataMasters Episode 3", 400, 42),
+            _past("4", "D | DataMasters Episode 4", 120, 20),
+            _past("5", "E | DataMasters Episode 5", 90, 22),
+            _past("6", "F | DataMasters Episode 6", 60, 21),
+            # AI Study Group: only last year.
+            _past("7", "AI Study Group: RAG", 420, 35),
+            # A one-off talk, the biggest event.
+            _past("8", "PyData Global", 30, 150, Speakers="Ana Cruz"),
+            _past("9", "Kafka for Beginners", 600, 90, Speakers="Ben Reyes"),
+        ],
+    )
+
+
+@pytest.mark.parametrize("page", ["views/03_Insights.py", "views/02_KPI_Overview.py"])
+def test_insights_page_answers_its_questions(two_years, page):
+    # /KPI_Overview, /Analytics and /Speakers now open the Insights page.
+    at = run_page(page)
+
+    headers = [header.value for header in at.subheader]
+    for question in (
+        "How are we trending?",
+        "Which series are growing or fading?",
+        "What draws a crowd?",
+        "Who's speaking?",
+        "What do attendees think?",
+        "Speaker directory",
+    ):
+        assert question in headers
+    text = page_text(at)
+    assert "Community Pulse Score" not in text
+    assert "DataMasters attendance is down 50% (median 21, was 42)." in text
+    assert "No AI Study Group sessions in the last 6 months." in text
+    assert "No ratings yet." in "\n".join(info.value for info in at.info)
+
+
+def test_insights_period_picker_changes_the_comparison(two_years):
+    at = run_page("views/03_Insights.py")
+    assert "in the last 12 months" in page_text(at)
+
+    at.segmented_control(key="insights_window").set_value("Last 6 months").run()
+
+    assert not at.exception, [item.value for item in at.exception]
+    assert "in the last 6 months" in page_text(at)
+
+
+def test_insights_page_with_no_past_events(offline_dashboard):
+    offline_dashboard(upcoming=[], past=[])
 
     at = run_page("views/03_Insights.py")
 
-    next_event = [s.value for s in at.success if s.value.startswith("Next event:")]
-    assert len(next_event) == 1
-    assert f"**{label}**" in next_event[0]
-    assert "TBA" not in next_event[0]
+    assert any("No past events yet" in info.value for info in at.info)

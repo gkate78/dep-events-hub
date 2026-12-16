@@ -69,10 +69,7 @@ HEADER_MENU = [
     ("Events", "Meetup_Events"),
     ("Booking Calendar", "Booking_Calendar"),
     ("Feedback", "Feedback"),
-    ("KPI Overview", "KPI_Overview"),
     ("Insights", "Insights"),
-    ("Analytics", "Analytics"),
-    ("Speakers", "Speakers"),
     ("Admin", "Admin"),
 ]
 
