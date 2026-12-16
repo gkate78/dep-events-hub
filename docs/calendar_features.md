@@ -19,9 +19,10 @@ The app uses a fixed light Streamlit theme so the interface stays readable on de
   - In-app rating form for each event
   - Rating requires Google sign-in; each person can rate an event once
   - Summary stats and recent submissions from the configured feedback store
-- **Responsive view switch**:
-  - Month Grid (desktop)
-  - List view (mobile-friendly)
+- **Compact layout**: one month picker (from the oldest event to a year ahead) and a Month Grid / List switch sit in one row above the grid, and the booking panel sits beside the calendar on wide screens and below it on phones, so the calendar shows without scrolling.
+- **View switch**:
+  - Month Grid (the default on every screen; booking dates are only here)
+  - List view
 - **Booking request support**:
   - Popup booking form for speaker slots on available calendar dates
   - Form entries are preserved on invalid submission, and email input is validated before save
