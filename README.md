@@ -2,7 +2,7 @@
 
 Streamlit analytics app for Data Engineering Pilipinas Meetup data, powered by Meetup GraphQL API.
 
-**Live demo:** https://meetup-dashboard.apps.vibecamp.ph/
+**Live demo:** https://dep-events-hub.apps.vibecamp.ph/
 
 ## What this app does
 - Home is a landing page: what the hub is, the problem it solves, each event series with its next or latest event, and the next events.
