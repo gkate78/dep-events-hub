@@ -51,7 +51,8 @@ def test_home_lists_the_next_events_soonest_first(series_events):
     # "Up next" rows are the only lines linking an event after a bold date.
     rows = [md.value for md in at.markdown if md.value.startswith("**") and "<a href" in md.value]
     assert len(rows) == 2
-    assert "RAG basics | AI Study Group" in rows[0] and rows[0].endswith("AI Study Group")
+    assert "RAG basics | AI Study Group" in rows[0]
+    assert rows[0].endswith(" · AI Study Group · Online")
     assert "Pipelines | DataMasters 2027 Episode 1" in rows[1]
 
 
@@ -79,3 +80,21 @@ def test_events_page_opens_on_the_series_in_the_link(series_events):
     assert "DataMasters Episode 22" in past
     assert "PyData Global" not in past
     assert at.selectbox(key="events_year_DataMasters").value == "All years"
+
+
+@pytest.mark.parametrize(("online", "label"), [(True, "Online"), (False, "In-person")])
+def test_up_next_shows_each_events_format(offline_dashboard, online, label):
+    # Regression (moved from the old Insights "Next event" card): "Online?" is a
+    # NumPy boolean in the DataFrame, so an ``is True`` check reported every
+    # next event's format as "TBA".
+    now = datetime.now(UTC)
+    offline_dashboard(
+        upcoming=[event("900", "Next Meetup", now + timedelta(days=14), **{"Online?": online})],
+        past=[event("100", "Last Meetup", now - timedelta(days=30), **ATTENDED)],
+    )
+
+    at = run_page("meetup.py")
+
+    rows = [md.value for md in at.markdown if md.value.startswith("**") and "<a href" in md.value]
+    assert len(rows) == 1
+    assert rows[0].endswith(f" · {label}")

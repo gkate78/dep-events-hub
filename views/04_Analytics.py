@@ -4,7 +4,7 @@ import streamlit as st
 
 import meetup  # noqa: F401
 
-os.environ["DEP_PAGE"] = "analytics"
-st.session_state["DEP_PAGE"] = "analytics"
+os.environ["DEP_PAGE"] = "insights"
+st.session_state["DEP_PAGE"] = "insights"
 
 meetup.main()

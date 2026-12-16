@@ -120,9 +120,14 @@ def clamp(value, lower=0, upper=100):
     return max(lower, min(upper, value))
 
 
-def build_speaker_leaderboard(df, speaker_aliases: Mapping[str, tuple[str, str]] | None = None):
+def speaker_appearances(df, speaker_aliases: Mapping[str, tuple[str, str]] | None = None):
+    """One row per (event, speaker), with "Speaker Key" and "Canonical Speaker" resolved.
+
+    Co-speakers are split, credentials are not names, and reviewed aliases merge
+    spellings of one person. Returns an empty frame when no speaker is listed.
+    """
     if df is None or df.empty or "Speakers" not in df.columns:
-        return pd.DataFrame(columns=["Speaker", "Sessions", "Avg Attendance", "Last Session"])
+        return pd.DataFrame()
 
     base = df.copy()
     base["No. of Attendees"] = pd.to_numeric(base.get("No. of Attendees"), errors="coerce")
@@ -133,7 +138,7 @@ def build_speaker_leaderboard(df, speaker_aliases: Mapping[str, tuple[str, str]]
     expanded["Speaker"] = expanded["Speaker"].fillna("").astype(str).str.strip()
     expanded = expanded[~expanded["Speaker"].str.casefold().isin(INVALID_SPEAKERS)]
     if expanded.empty:
-        return pd.DataFrame(columns=["Speaker", "Sessions", "Avg Attendance", "Last Session"])
+        return pd.DataFrame()
 
     aliases = speaker_aliases or {}
 
@@ -151,6 +156,13 @@ def build_speaker_leaderboard(df, speaker_aliases: Mapping[str, tuple[str, str]]
     expanded[["Speaker Key", "Canonical Speaker"]] = pd.DataFrame(
         resolved.tolist(), index=expanded.index
     )
+    return expanded
+
+
+def build_speaker_leaderboard(df, speaker_aliases: Mapping[str, tuple[str, str]] | None = None):
+    expanded = speaker_appearances(df, speaker_aliases)
+    if expanded.empty:
+        return pd.DataFrame(columns=["Speaker", "Sessions", "Avg Attendance", "Last Session"])
     grouped = expanded.groupby("Speaker Key", as_index=False).agg(
         Speaker=("Canonical Speaker", "first"),
         Sessions=("Event Title", "count"),
