@@ -5,7 +5,9 @@ Streamlit analytics app for Data Engineering Pilipinas Meetup data, powered by M
 **Live demo:** https://meetup-dashboard.apps.vibecamp.ph/
 
 ## What this app does
-- Pulls upcoming and past events from Meetup GraphQL.
+- Home is a landing page: what the hub is, the problem it solves, each event series with its next or latest event, and the next events.
+- Pulls upcoming and past events from Meetup GraphQL and groups them into series by title (DataMasters, AI Study Group, Open Track, DEB Learning Sessions, Data Presenters Online, Kumustahan & Tambayan, Community Meetups, Talks & Workshops); rules are in `src/meetup_dashboard/series.py`.
+- The Events page filters by series; `/Meetup_Events?series=<slug>` (e.g. `series=datamasters`) opens it filtered.
 - Tracks attendance trends, monthly heatmap, KPI metrics, and speaker leaderboard.
 - Provides a speaker dropdown with event details for each selected facilitator.
 - Includes a community feedback page where attendees signed in with Google rate each past event once.

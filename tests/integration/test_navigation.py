@@ -48,7 +48,7 @@ def test_home_runs_under_top_navigation_with_dep_header(offline_dashboard):
     assert ("DEP Events Hub", "", "") in _header_links(at)
     assert "Meetups, speaker bookings, feedback and community insights" in text
     assert 'class="header-logo"' in text
-    assert at.session_state["DEP_PAGE"] == "all"
+    assert at.session_state["DEP_PAGE"] == "home"
 
 
 def test_navigation_opens_the_booking_calendar(offline_dashboard):
