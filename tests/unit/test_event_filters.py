@@ -78,3 +78,13 @@ def test_calendar_month_options_without_events_start_this_month():
 
     assert options[0] == "2026-12"
     assert len(options) == 13
+
+
+def test_compact_columns_skips_missing_columns():
+    from meetup_dashboard.app import compact_columns
+
+    df = pd.DataFrame({"Event Title": ["A"], "Date and Time": ["x"], "Feedback": ["f"]})
+
+    result = compact_columns(df, ["Event Title", "Date and Time", "No. of Attendees", "Feedback"])
+
+    assert list(result.columns) == ["Event Title", "Date and Time", "Feedback"]
