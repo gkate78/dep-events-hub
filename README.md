@@ -2,6 +2,8 @@
 
 Streamlit analytics app for Data Engineering Pilipinas Meetup data, powered by Meetup GraphQL API.
 
+**Live demo:** https://meetup-dashboard.apps.vibecamp.ph/
+
 ## What this app does
 - Pulls upcoming and past events from Meetup GraphQL.
 - Tracks attendance trends, monthly heatmap, KPI metrics, and speaker leaderboard.
