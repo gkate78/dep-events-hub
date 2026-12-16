@@ -95,6 +95,7 @@ from .moderators import (
     password_lockout_remaining,
     passwords_match,
 )
+from .navigation import HOME, NAV_ENABLED_KEY, NAV_ITEMS, NavGroup
 
 
 def sanitize_title(title):
@@ -251,8 +252,9 @@ def _render_password_moderator_access():
         st.error("Invalid moderator password")
 
 
-def render_moderator_sidebar():
-    with st.sidebar.expander("Moderator access", expanded=True):
+def render_moderator_access():
+    with st.container(border=True):
+        st.subheader("Moderator access")
         mode = moderator_auth_mode()
         if mode == "oidc":
             _render_oidc_moderator_access()
@@ -1687,7 +1689,7 @@ def render_feedback_submission(feedback_df, df_up, df_past):
                 st.login()
             return
 
-        # Moderator sign-out lives in the sidebar, which may be in password mode,
+        # Moderator sign-out lives on the Admin page, which may be in password mode,
         # so attendees get their own way to sign out here.
         _render_feedback_sign_out()
 
@@ -1946,15 +1948,66 @@ except OSError as e:
     logo = ""
 logo_html = f'<img src="data:image/png;base64,{logo}" class="header-logo">' if logo else ""
 
-if __name__ == "__main__":
-    try:
-        st.sidebar.image(file_path, width=120)
-    except Exception as e:
-        logger.warning("Sidebar logo render failed: %s", e)
+
+def render_header_nav() -> None:
+    """The site menu, in line with the title. Text links only, no icons."""
+    if not st.session_state.get(NAV_ENABLED_KEY):
+        return
+    with st.container(
+        key="dep_nav",
+        horizontal=True,
+        horizontal_alignment="right",
+        vertical_alignment="center",
+        gap="small",
+        width="stretch",
+    ):
+        for item in NAV_ITEMS:
+            if isinstance(item, NavGroup):
+                with st.popover(item.title, type="tertiary"):
+                    for page in item.pages:
+                        st.page_link(page.path, label=page.title)
+            else:
+                st.page_link(item.path, label=item.title)
+
+
+SITE_TITLE = "DEP Events Hub"
+SITE_SUBTITLE = "Meetups, speaker bookings, feedback and community insights"
+
+
+def render_header(logo: str) -> None:
+    # The title is the link home. It is a page link rather than an <a href="/">,
+    # which would reload the app and drop session state such as a password sign-in.
+    nav_enabled = bool(st.session_state.get(NAV_ENABLED_KEY))
+    with st.container(key="dep_header", horizontal=True, vertical_alignment="center", gap="medium"):
+        with st.container(
+            key="dep_brand",
+            horizontal=True,
+            vertical_alignment="center",
+            gap="small",
+            width="content",
+        ):
+            if logo:
+                st.markdown(
+                    f'<img src="data:image/png;base64,{logo}" class="header-logo" '
+                    'alt="Data Engineering Pilipinas logo">',
+                    unsafe_allow_html=True,
+                    width="content",
+                )
+            with st.container(key="dep_brand_text", gap=None, width="content"):
+                if nav_enabled:
+                    st.page_link(HOME.path, label=SITE_TITLE)
+                else:
+                    st.markdown(
+                        f'<div class="header-title">{SITE_TITLE}</div>', unsafe_allow_html=True
+                    )
+                st.markdown(
+                    f'<div class="header-subtitle">{SITE_SUBTITLE}</div>', unsafe_allow_html=True
+                )
+        render_header_nav()
 
 
 def main():
-    st.set_page_config(page_title="DEP Meetup Dashboard", layout="wide")
+    st.set_page_config(page_title="DEP Events Hub", layout="wide")
 
     if __name__ == "__main__" or "DEP_PAGE" not in st.session_state:
         st.session_state["DEP_PAGE"] = "all"
@@ -1973,8 +2026,6 @@ def main():
         .lower()
     )
 
-    render_moderator_sidebar()
-
     dashboard = get_dashboard_data(URLNAME)
     df_up = dashboard["df_up"]
     df_past = dashboard["df_past"]
@@ -1990,34 +2041,45 @@ def main():
     logger.info("Dashboard data loaded. source=%s members=%s", pulse_source, member_count)
 
     st.markdown(
-        f"""
+        """
         <style>
-            :root {{
-                --header-height: 128px;
-                --dep-bg-start: #eaf2ff;
-                --dep-bg-mid: #f8fbff;
-                --dep-bg-end: #f3f7fc;
+            :root {
+                /* DEP logo colours. Yellow is for accents only: 1.47:1 on white. */
+                --dep-blue: #0638a8;
+                --dep-blue-deep: #04287a;
+                --dep-red: #ce1427;
+                --dep-yellow: #fcd116;
+                --dep-ink: #0f0f0f;
+                --dep-bg-start: #eef3fc;
+                --dep-bg-mid: #f5f7fc;
+                --dep-bg-end: #f5f7fc;
                 --dep-surface: #ffffff;
-                --dep-surface-muted: #f8fbff;
-                --dep-surface-soft: #eef3fa;
-                --dep-border: #d7e2f1;
-                --dep-border-soft: #eef3fa;
-                --dep-text: #0f172a;
-                --dep-text-muted: #334155;
-                --dep-text-soft: #475569;
-                --dep-text-subtle: #64748b;
-                --dep-accent: #1d4ed8;
-                --dep-accent-soft: #e0ecff;
-                --dep-success: #10b981;
-                --dep-success-soft: rgba(16, 185, 129, 0.08);
-                --dep-success-border: #047857;
-                --dep-gradient-start: #0f172a;
-                --dep-gradient-mid: #1d4ed8;
-                --dep-gradient-end: #0ea5e9;
-                --dep-shadow: rgba(15, 23, 42, 0.08);
-                --dep-shadow-strong: rgba(15, 23, 42, 0.2);
-            }}
-            .stApp {{
+                --dep-surface-muted: #f5f7fc;
+                --dep-surface-soft: #eef3fc;
+                --dep-border: #d6deee;
+                --dep-border-soft: #eef3fc;
+                --dep-text: #1c2230;
+                --dep-text-muted: #3f4654;
+                --dep-text-soft: #3f4654;
+                --dep-text-subtle: #5b6372;
+                --dep-accent: var(--dep-blue);
+                --dep-accent-soft: #e6edfa;
+                --dep-success: #047857;
+                --dep-success-soft: #ecf8f3;
+                --dep-success-border: #065f46;
+                --dep-gradient-start: var(--dep-blue-deep);
+                --dep-gradient-mid: var(--dep-blue);
+                --dep-gradient-end: var(--dep-blue);
+                --dep-shadow: rgba(6, 56, 168, 0.08);
+                --dep-shadow-strong: rgba(4, 40, 122, 0.22);
+                --dep-flag-stripe: linear-gradient(
+                    90deg,
+                    var(--dep-blue) 0 40%,
+                    var(--dep-red) 40% 70%,
+                    var(--dep-yellow) 70% 100%
+                );
+            }
+            .stApp {
                 background: radial-gradient(
                     circle at 15% 0%,
                     var(--dep-bg-start) 0%,
@@ -2025,98 +2087,108 @@ def main():
                     var(--dep-bg-end) 100%
                 );
                 color: var(--dep-text);
-            }}
-            html {{
+            }
+            html {
                 color-scheme: light;
                 scroll-padding-top: 140px;
-            }}
-            div[data-testid="stSidebarNav"] li:first-child a {{
-                position: relative;
-            }}
-            div[data-testid="stSidebarNav"] li:first-child a span {{
-                opacity: 0;
-            }}
-            div[data-testid="stSidebarNav"] li:first-child a::after {{
-                content: "Homepage";
-                position: absolute;
-                left: 0;
-                top: 0;
-                color: inherit;
-            }}
-            .header-container {{
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                gap: 12px;
-                padding: 8px 16px 8px 16px;
-                max-width: 1100px;
-                margin: 0 auto;
-            }}
-            .header-inner {{
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: 12px;
-                width: 100%;
-            }}
-            .header-left {{
-                display: flex;
-                align-items: center;
-                gap: 12px;
-                min-width: 320px;
-            }}
-            .mobile-logo {{
+            }
+            /* Streamlit's own top bar is replaced by the DEP header below. */
+            header[data-testid="stHeader"] {
                 display: none;
-            }}
-            .header-bar {{
+            }
+            div[data-testid="stMainBlockContainer"] {
+                padding-top: 0;
+            }
+            /* Streamlit wraps the header in a box of its own height, so the wrapper
+               is what sticks to the top of the scrolling page. */
+            div[data-testid="stLayoutWrapper"]:has(> .st-key-dep_header) {
                 position: sticky;
                 top: 0;
-                z-index: 1200;
-                background: radial-gradient(
-                    circle at 15% 0%,
-                    var(--dep-bg-start) 0%,
-                    var(--dep-bg-mid) 45%,
-                    var(--dep-bg-end) 100%
-                );
-                backdrop-filter: blur(2px);
+                z-index: 1000;
+            }
+            .st-key-dep_header {
+                position: relative;
+                width: calc(100% + 2rem) !important;
+                max-width: none !important;
+                flex-wrap: wrap;
+                row-gap: 4px;
+                background: var(--dep-surface);
                 border-bottom: 1px solid var(--dep-border);
                 box-shadow: 0 6px 12px var(--dep-shadow);
-                padding: 6px 0 6px 0;
-            }}
-            .header-spacer {{
-                height: var(--header-height);
-            }}
-            .header-logo {{
-                height: 3rem;
+                margin: 0 -1rem 12px -1rem;
+                padding: 8px 1rem 10px 1rem;
+            }
+            .st-key-dep_header::after {
+                content: "";
+                position: absolute;
+                left: 0;
+                right: 0;
+                bottom: -1px;
+                height: 4px;
+                background: var(--dep-flag-stripe);
+            }
+            .st-key-dep_nav {
+                flex-wrap: wrap;
+            }
+            /* The title link home: styled as the site name, not as a menu item. */
+            .st-key-dep_brand_text a {
+                padding: 0 !important;
+                background: transparent !important;
+            }
+            .st-key-dep_brand_text a p,
+            .st-key-dep_brand_text a span {
+                font-size: 1.4rem !important;
+                font-weight: 800 !important;
+                color: var(--dep-ink) !important;
+                line-height: 1.2;
+            }
+            .st-key-dep_brand_text a:hover p,
+            .st-key-dep_brand_text a:hover span {
+                color: var(--dep-blue) !important;
+            }
+            .st-key-dep_nav a,
+            .st-key-dep_nav button {
+                font-weight: 600;
+            }
+            .header-left {
+                display: flex;
+                align-items: center;
+                gap: 12px;
+            }
+            /* Streamlit pulls markdown up by 1rem, which would overlap the menu. */
+            .st-key-dep_header div[data-testid="stMarkdownContainer"] {
+                margin-bottom: 0 !important;
+            }
+            .header-logo {
+                height: 3.5rem;
                 width: auto;
                 max-height: none;
                 display: block;
                 margin: 0;
                 border-radius: 10px;
                 background: var(--dep-surface);
-                box-shadow: 0 4px 10px var(--dep-shadow);
-            }}
-            .header-title-wrap {{
+            }
+            .header-title-wrap {
                 display: flex;
                 flex-direction: column;
                 text-align: left;
                 margin-left: 6px;
-            }}
-            .header-title {{
+            }
+            .header-title {
                 font-size: 1.4rem;
                 font-weight: 800;
-                color: var(--dep-text);
+                color: var(--dep-ink);
                 letter-spacing: 0.2px;
                 margin: 0;
                 line-height: 1.1;
-            }}
-            .header-subtitle {{
+            }
+            .header-subtitle {
                 color: var(--dep-text-muted);
                 margin-top: 2px;
                 font-size: 0.8rem;
                 margin: 0;
-            }}
-            .pulse-wrap {{
+            }
+            .pulse-wrap {
                 margin: 4px 0 18px 0;
                 background: linear-gradient(
                     120deg,
@@ -2125,176 +2197,159 @@ def main():
                     var(--dep-gradient-end) 100%
                 );
                 color: #f8fafc;
+                border-top: 4px solid var(--dep-yellow);
                 border-radius: 16px;
                 padding: 16px 18px;
                 box-shadow: 0 12px 24px var(--dep-shadow-strong);
-            }}
-            .pulse-title {{
+            }
+            .pulse-title {
                 font-size: 0.85rem;
                 text-transform: uppercase;
                 letter-spacing: 1.1px;
                 opacity: 0.9;
-            }}
-            .pulse-main {{
+            }
+            .pulse-main {
                 display: flex;
                 align-items: baseline;
                 gap: 10px;
                 margin-top: 2px;
-            }}
-            .pulse-score {{
+            }
+            .pulse-score {
                 font-size: 2.5rem;
                 font-weight: 800;
                 line-height: 1;
-            }}
-            .pulse-label {{
+            }
+            .pulse-label {
                 font-size: 1rem;
                 font-weight: 600;
                 opacity: 0.95;
-            }}
-            .pulse-meta {{
+            }
+            .pulse-meta {
                 margin-top: 10px;
                 font-size: 0.88rem;
                 opacity: 0.95;
-            }}
-            .pulse-spark {{
+            }
+            .pulse-spark {
                 margin-top: 10px;
                 font-family: "Consolas", "Courier New", monospace;
                 font-size: 1.15rem;
                 letter-spacing: 1.2px;
                 opacity: 0.98;
-            }}
-            .leader-card {{
+            }
+            .leader-card {
                 background: var(--dep-surface);
                 border: 1px solid var(--dep-border);
                 border-radius: 12px;
                 padding: 12px 14px;
                 box-shadow: 0 8px 18px var(--dep-shadow);
                 margin-bottom: 10px;
-            }}
-            .leader-rank {{
+            }
+            .leader-rank {
                 font-size: 0.8rem;
                 color: var(--dep-text-subtle);
                 text-transform: uppercase;
                 margin-bottom: 4px;
-            }}
-            .leader-name {{
+            }
+            .leader-name {
                 font-size: 1.03rem;
                 color: var(--dep-text);
                 font-weight: 700;
                 margin-bottom: 3px;
-            }}
-            .leader-count {{
+            }
+            .leader-count {
                 font-size: 0.9rem;
                 color: var(--dep-text-soft);
-            }}
-            .table-wrap {{
+            }
+            .table-wrap {
                 width: 100%;
                 overflow-x: auto;
                 border: 1px solid var(--dep-border);
                 border-radius: 10px;
                 background: var(--dep-surface);
-            }}
-            .dep-table {{
+            }
+            .dep-table {
                 width: 100%;
                 border-collapse: collapse;
                 table-layout: auto;
                 font-size: 0.93rem;
                 color: var(--dep-text);
-            }}
-            .dep-table th {{
+            }
+            .dep-table th {
                 background: var(--dep-surface-muted);
                 color: var(--dep-text);
                 text-align: left;
                 padding: 10px 12px;
                 border-bottom: 1px solid var(--dep-border);
                 white-space: nowrap;
-            }}
-            .dep-table td {{
+            }
+            .dep-table td {
                 padding: 10px 12px;
                 border-bottom: 1px solid var(--dep-border-soft);
                 vertical-align: top;
                 white-space: normal;
                 word-break: break-word;
-            }}
-            .dep-table tr:last-child td {{
+            }
+            .dep-table tr:last-child td {
                 border-bottom: none;
-            }}
-            h2, .stSubheader {{
+            }
+            h2, .stSubheader {
                 font-size: 1.25rem;
                 margin-top: 0.6rem;
-            }}
-            .footer-text {{
+            }
+            .footer-text {
                 color: var(--dep-text-soft);
                 font-size: 0.9rem;
                 margin: 32px auto 12px auto;
                 max-width: 1100px;
                 text-align: center;
                 opacity: 0.85;
-            }}
-            @media (max-width: 768px) {{
-                .header-inner {{
-                    align-items: center;
-                    flex-wrap: wrap;
-                    justify-content: center;
-                }}
-                .header-container {{
-                    flex-direction: column;
-                    align-items: center;
-                    text-align: center;
-                }}
-                .header-title-wrap {{
-                    text-align: center;
-                    margin-left: 0;
-                }}
-                .header-title {{
-                    font-size: 1.45rem;
-                }}
-                .header-subtitle {{
-                    font-size: 0.9rem;
-                }}
-                .mobile-logo {{
-                    display: block;
-                    height: 2.6rem;
-                    width: auto;
-                    border-radius: 8px;
-                    background: var(--dep-surface);
-                    box-shadow: 0 3px 8px var(--dep-shadow);
-                }}
-                .pulse-score {{
+            }
+            @media (max-width: 768px) {
+                .header-title,
+                .st-key-dep_brand_text a p,
+                .st-key-dep_brand_text a span {
+                    font-size: 1.2rem !important;
+                }
+                .header-subtitle {
+                    display: none;
+                }
+                /* On phones the menu takes its own row under the title. */
+                .st-key-dep_header {
+                    flex-wrap: wrap !important;
+                }
+                .st-key-dep_header > div:has(> .st-key-dep_nav) {
+                    flex: 1 1 100% !important;
+                    width: 100% !important;
+                }
+                .st-key-dep_nav {
+                    justify-content: flex-start;
+                    width: 100% !important;
+                }
+                .header-logo {
+                    height: 2.8rem;
+                }
+                .pulse-score {
                     font-size: 2rem;
-                }}
-                .pulse-meta {{
+                }
+                .pulse-meta {
                     font-size: 0.8rem;
-                }}
-                .pulse-spark {{
+                }
+                .pulse-spark {
                     font-size: 0.95rem;
                     letter-spacing: 0.8px;
-                }}
-                .dep-table {{
+                }
+                .dep-table {
                     font-size: 0.85rem;
-                }}
-                .dep-table th, .dep-table td {{
+                }
+                .dep-table th, .dep-table td {
                     padding: 8px 9px;
-                }}
-            }}
+                }
+            }
         </style>
-
-        <div class="header-bar">
-            <div class="header-container">
-                <div class="header-inner">
-                    <div class="header-left">
-                        {f'<img src="data:image/png;base64,{logo}" class="mobile-logo">' if logo else ""}
-                        <div class="header-title-wrap">
-                            <div class="header-title">Data Engineering Pilipinas Meetup Dashboard</div>
-                            <div class="header-subtitle">Live community pulse: events, attendance, and growth</div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
         """,
         unsafe_allow_html=True,
     )
+    render_header(logo)
 
     is_narrow = viewport_width is not None and viewport_width < 800
     if viewport_width is not None:
@@ -2561,11 +2616,9 @@ def main():
         render_booking_section(calendar_events)
 
     if PAGE_VIEW == "admin":
+        render_moderator_access()
         if not is_moderator_authenticated():
-            st.warning(
-                "Moderator access is required to view this page. "
-                "Use the Moderator access panel in the sidebar to sign in."
-            )
+            st.caption("Sign in as a moderator to manage booking requests.")
         else:
             bookings_df = load_event_bookings(EVENT_BOOKINGS_PATH)
             render_admin_booking_page(bookings_df)
@@ -2674,7 +2727,7 @@ def main():
                 paper_bgcolor="rgba(0,0,0,0)",
             )
             fig_attendance.update_traces(
-                line=dict(color="#1d4ed8", width=3),
+                line=dict(color="#0638a8", width=3),
                 marker=dict(size=7),
             )
             st.plotly_chart(fig_attendance, use_container_width=True)

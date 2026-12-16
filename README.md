@@ -1,4 +1,4 @@
-﻿# DEP Meetup Dashboard
+﻿# DEP Events Hub
 
 Streamlit analytics app for Data Engineering Pilipinas Meetup data, powered by Meetup GraphQL API.
 
@@ -157,7 +157,7 @@ Feedback settings:
   The rater's email and name are not stored. Ratings saved before this change have no
   `rater_key` and still count toward averages.
 
-Moderator access:
+Moderator access (moderators sign in on the Admin page):
 - **Google sign-in (recommended).** Add an `[auth]` section to `.streamlit/secrets.toml`
   (copy [`.streamlit/secrets.toml.example`](.streamlit/secrets.toml.example)) and set
   `MODERATOR_EMAILS` to a comma-separated list of organizer emails. Only signed-in
@@ -316,9 +316,11 @@ src/meetup_dashboard/
   ├── app.py                # Streamlit app UI + data loading
   ├── bookings.py           # Speaker booking persistence and conflict helpers
   ├── metrics.py            # Speaker leaderboard and pulse scoring
+  ├── navigation.py         # Site pages and the header menu
   └── snapshot.py           # Snapshot refresh helper
-meetup.py                  # Root Streamlit entrypoint wrapper
+meetup.py                  # Root Streamlit entrypoint: registers the pages
 fetch_snapshot.py          # Root snapshot fetch wrapper
+pages/00_Home.py           # Home page (served at /)
 pages/01_Meetup_Events.py
 pages/02_KPI_Overview.py
 pages/03_Insights.py
