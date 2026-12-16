@@ -250,12 +250,12 @@ Production runs on Dokploy with each SQLite database **bind-mounted as a single 
 Each variable must match its mount path exactly. A path that isn't mounted still works, but the file lives inside the container and is lost on the next deploy. The `/app/data` and `/app/cache` paths are only used by the local `docker-compose.yml`; they don't exist in production.
 
 #### Deployment checklist
-1. Provider: GitHub, repository `gkate78/meetup-dashboard`, branch `main`, build path `/`.
+1. Provider: GitHub, repository `gkate78/dep-events-hub`, branch `main`, build path `/`.
 2. Set the runtime secrets `MEETUP_TOKEN` and `MODERATOR_EMAILS`. For Google sign-in, add a **File Mount** with the contents of your `secrets.toml` at `/app/.streamlit/secrets.toml` (Streamlit reads `[auth]` only from that file, not from environment variables). Until sign-in is configured, `ADMIN_PASSWORD` keeps the Admin page available.
 3. Add the four BIND mounts and environment variables from the table above. The host files must exist before the first deploy; otherwise Docker creates a directory in their place.
 4. Keep the app port set to `8501` (or map Dokploy's `$PORT` to the container's `8501`).
 5. Leave `SNAPSHOT_BACKEND=file` unless you also configure S3 credentials.
-6. Use **Deploy** to ship new code. **Rebuild** reuses the previously cloned source and does not pull `main`. A real deploy's build log shows a `Cloning Repo github.com/gkate78/meetup-dashboard.git` line and `COPY . .` not marked `CACHED`.
+6. Use **Deploy** to ship new code. **Rebuild** reuses the previously cloned source and does not pull `main`. A real deploy's build log shows a `Cloning Repo github.com/gkate78/dep-events-hub.git` line and `COPY . .` not marked `CACHED`.
 7. Confirm the health endpoint `/_stcore/health` responds with `200` after startup.
 
 To check the mounts from the container terminal:
