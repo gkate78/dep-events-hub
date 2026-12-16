@@ -273,7 +273,7 @@ ls -la --time-style=long-iso /data/sqlite/meetup/
 The runtime databases are intentionally ignored by Git and the Docker build context. If `speaker_overrides.db` is missing, the app still runs, but missing-speaker overrides and reviewed speaker aliases are not applied. Keep `FEEDBACK_FORM_URL` empty if you want only the in-app feedback page.
 
 ### Health checks before go-live
-1. Launch app and verify `Data source: Live API` in the caption.
+1. Launch app and verify `Data source: Live API` in the caption at the bottom of the page.
 2. Temporarily remove token and confirm fallback works only when snapshot exists.
 3. Confirm event links open correctly and no table rendering breaks on special characters.
 4. Confirm charts render on desktop and mobile viewport.

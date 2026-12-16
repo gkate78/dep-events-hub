@@ -136,6 +136,14 @@ Use these when a question calls for a specific kind of story.
 
 **TODO (Kata):** the branch was named `ui-theme-adaptive`. Did you try an adaptive theme first? If so, what broke? That makes the story stronger.
 
+### 10. Putting the calendar above the fold
+
+**Problem:** On the Booking Calendar page, the grid started below the bottom of a laptop screen (546px down on a 768px-tall window), so people had to scroll to find the page's main feature. A data-source line, a table toggle, separate Year and Month inputs, a view switch and a long hint all came first.
+
+**What I did:** Measured where the grid started at desktop and phone widths with Playwright, then removed what pushed it down. The data-source line moved to the page footer, and the compact-table toggle shows only on Events, the one page it changes. Year and Month became one "December 2026" picker, placed in a row with a Grid/List switch. The grid is capped at 560px, and the booking panel now sits beside it on wide screens. The grid's top moved from 546px to 345px on desktop and from 754px to 425px on a phone, so the whole month now fits on screen. A test for the List view also uncovered an older crash: on a month with no events, pandas' `groupby().apply().to_dict()` returns column names instead of dates.
+
+**Takeaway:** Measure how far down the screen the main content starts before deciding what to cut. Settings that affect one page don't belong at the top of every page. Test the empty case: pandas behaves differently on an empty DataFrame.
+
 ---
 
 ## Things I'd do differently

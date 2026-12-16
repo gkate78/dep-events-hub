@@ -816,14 +816,19 @@ def render_monthly_calendar(
         fb = fb.dropna(subset=["rating"])
         feedback_by_event = fb.groupby("event_id", observed=True)["rating"].mean().to_dict()
 
+    # On an empty month, groupby().apply() returns an empty frame whose
+    # to_dict() is keyed by column names, not dates, so skip it.
     events_by_day = (
         month_df.groupby("Date", observed=True)
         .apply(lambda d: d.to_dict(orient="records"))
         .to_dict()
+        if not month_df.empty
+        else {}
     )
 
     if view_mode == "list":
-        st.markdown("### Events List View")
+        if not events_by_day:
+            st.info("No events this month.")
         for day, events in sorted(events_by_day.items()):
             st.markdown(f"**{day.strftime('%b %d, %Y')}**")
             for event in events:
@@ -1184,29 +1189,29 @@ def render_calendar_booking_grid(
             width: 100%;
             border-collapse: collapse;
             table-layout: fixed;
-            margin-bottom: 16px;
+            margin-bottom: 0;
         }
         .dep-calendar-layout .calendar-table-wrapper {
             overflow-x: auto;
+            max-width: 560px;
             margin-bottom: 16px;
         }
         .dep-calendar-layout .calendar-table th,
         .dep-calendar-layout .calendar-table td {
             border: 1px solid var(--dep-border);
-            padding: 4px;
+            padding: 2px;
             vertical-align: top;
         }
         .dep-calendar-layout .calendar-table th {
             background: var(--dep-accent);
             color: #fff;
             font-weight: 700;
-            padding: 10px 6px;
-            font-size: 0.82rem;
+            padding: 4px 2px;
+            font-size: 0.72rem;
             text-align: center;
         }
         .dep-calendar-layout .calendar-day {
-            min-height: 84px;
-            padding: 4px;
+            padding: 2px;
         }
         .dep-calendar-layout .calendar-day.current-month {
             background: var(--dep-surface-muted);
@@ -1216,11 +1221,11 @@ def render_calendar_booking_grid(
             opacity: 0.55;
         }
         .dep-calendar-layout .calendar-day-btn {
-            width: 100%; min-height: 64px; border: 1px solid var(--dep-border); border-radius: 10px;
-            font-weight: 700; font-size: 0.9rem; color: var(--dep-text); display: flex;
+            width: 100%; min-height: 40px; border: 1px solid var(--dep-border); border-radius: 8px;
+            font-weight: 700; font-size: 0.8rem; color: var(--dep-text); display: flex;
             flex-direction: column; align-items: center; justify-content: center;
             box-sizing: border-box; text-decoration: none; cursor: default;
-            padding: 8px;
+            padding: 2px;
             text-align: center;
             white-space: normal;
         }
@@ -1264,12 +1269,14 @@ def render_calendar_booking_grid(
         }
         .dep-calendar-layout .calendar-day-number {
             display: block;
-            font-size: 1rem;
+            font-size: 0.85rem;
+            line-height: 1.2;
         }
         .dep-calendar-layout .calendar-day-meta {
             display: block;
-            margin-top: 4px;
-            font-size: 0.72rem;
+            margin-top: 1px;
+            font-size: 0.62rem;
+            line-height: 1.2;
             font-weight: 600;
             opacity: 0.85;
         }
@@ -1283,9 +1290,9 @@ def render_calendar_booking_grid(
             background: var(--dep-success);
             color: #fff;
             border-radius: 999px;
-            padding: 0 6px;
-            line-height: 1.4;
-            margin-top: 6px;
+            padding: 0 5px;
+            line-height: 1.3;
+            margin-top: 2px;
         }
         .dep-calendar-layout .calendar-day.compact.other-month .calendar-day-btn {
             opacity: 0.55;
@@ -1872,6 +1879,31 @@ def render_feedback_submission(feedback_df, df_up, df_past):
         st.rerun()
 
 
+CALENDAR_VIEWS = ("Month Grid", "List")
+CALENDAR_MONTHS_AHEAD = 12
+
+
+def calendar_month_options(event_dates, today):
+    """Months the calendar can show, oldest first, as "YYYY-MM" strings.
+
+    The range runs from the earliest event (or this month) to a year ahead, so
+    the whole archive and every bookable month are one pick away.
+    """
+    this_month = pd.Period(today, freq="M")
+    first = this_month
+    dates = pd.to_datetime(pd.Series(event_dates), errors="coerce").dropna()
+    if not dates.empty:
+        first = min(first, pd.Period(dates.min(), freq="M"))
+    last = this_month + CALENDAR_MONTHS_AHEAD
+    if not dates.empty:
+        last = max(last, pd.Period(dates.max(), freq="M"))
+    return [str(period) for period in pd.period_range(first, last, freq="M")]
+
+
+def _format_calendar_month(value):
+    return pd.Period(value, freq="M").strftime("%B %Y")
+
+
 def render_community_calendar_section(feedback_df, df_up, df_past, narrow_viewport=False):
     st.markdown('<div id="calendar"></div>', unsafe_allow_html=True)
     st.subheader("DEP Community Calendar")
@@ -1887,57 +1919,67 @@ def render_community_calendar_section(feedback_df, df_up, df_past, narrow_viewpo
         calendar_data.get("Date and Time"), errors="coerce"
     )
     calendar_data = calendar_data.dropna(subset=["Date and Time"]).sort_values("Date and Time")
+    booking_events = pd.concat([df_up, df_past], ignore_index=True)
 
     if calendar_data.empty:
         st.info("No events available to render the calendar yet.")
+        render_booking_section(booking_events)
         return
 
-    now = pd.Timestamp.now()
-    selected_year, selected_month = st.columns(2)
-    year = selected_year.number_input(
-        "Year", min_value=2000, max_value=2100, value=int(now.year), step=1
-    )
-    month = selected_month.selectbox(
-        "Month",
-        list(range(1, 13)),
-        index=int(now.month) - 1,
-        format_func=lambda m: pd.Timestamp(year=int(year), month=m, day=1).strftime("%B"),
-    )
-    view_mode = st.radio(
-        "Calendar view",
-        options=["Month Grid", "List"],
-        # Booking dates exist only in the grid, so it must remain the default
-        # on narrow screens as well. The grid wrapper supports horizontal
-        # scrolling when space is limited.
-        index=0,
-        horizontal=True,
-    )
-    st.caption(
-        "Hover event days for session details. "
-        "Click a green outlined, underlined future date to request a speaker slot."
-    )
-    if view_mode == "List":
-        render_monthly_calendar(
-            calendar_data,
-            int(year),
-            int(month),
-            feedback_df=feedback_df,
-            view_mode="list",
+    today = pd.Timestamp.now(tz=DEP_EVENT_TZ).date()
+    month_options = calendar_month_options(calendar_data["Date and Time"], today)
+    this_month = str(pd.Period(today, freq="M"))
+
+    # One row of controls keeps the grid near the top of the page, even on a phone.
+    controls = st.container(horizontal=True, vertical_alignment="bottom", key="calendar_controls")
+    with controls:
+        month_value = st.selectbox(
+            "Month",
+            options=month_options,
+            index=month_options.index(this_month),
+            format_func=_format_calendar_month,
+            key="calendar_month",
+            width=170,
         )
-    else:
-        render_calendar_booking_grid(
-            calendar_data,
-            calendar_data,
-            int(year),
-            int(month),
-            feedback_df=feedback_df,
-            narrow_viewport=narrow_viewport,
+        view_mode = st.segmented_control(
+            "View",
+            options=CALENDAR_VIEWS,
+            default=CALENDAR_VIEWS[0],
+            key="calendar_view",
         )
+    period = pd.Period(month_value, freq="M")
+
+    # Booking dates exist only in the grid, so it stays the default on every
+    # screen; deselecting the segmented control falls back to it as well.
+    calendar_col, booking_col = st.columns([3, 2], gap="large")
+    with calendar_col:
+        if view_mode == "List":
+            render_monthly_calendar(
+                calendar_data,
+                period.year,
+                period.month,
+                feedback_df=feedback_df,
+                view_mode="list",
+            )
+        else:
+            render_calendar_booking_grid(
+                calendar_data,
+                calendar_data,
+                period.year,
+                period.month,
+                feedback_df=feedback_df,
+                narrow_viewport=narrow_viewport,
+            )
+    with booking_col:
+        render_booking_section(booking_events)
 
 
 def render_booking_section(events_df):
-    st.subheader("Speaker Booking Requests")
-    st.caption("Select an available date from the calendar above to open the booking form.")
+    st.markdown("#### Request a speaker slot")
+    st.caption(
+        "Pick a green, underlined date on the calendar to open the booking form. "
+        "Hover over an event day to see its sessions."
+    )
 
     modal_date_raw = st.session_state.get("cal_modal_date")
     booking_saved = st.session_state.get("booking_request_saved", False)
@@ -2987,7 +3029,6 @@ def main():
     if viewport_width is not None:
         st.session_state["vw_param"] = viewport_width
 
-    st.caption(f"Data source: {pulse_source} | Last refresh: {pulse_saved_at or 'n/a'}")
     if pulse_source == "Unavailable":
         st.error(
             "Live Meetup data is unavailable and no snapshot was found. "
@@ -3000,8 +3041,10 @@ def main():
         )
     if PAGE_VIEW == "home":
         render_landing_page(df_up, df_past, member_count)
-        compact_view = is_narrow
-    else:
+    # Only the Events tables change in compact view, so the toggle lives there
+    # and other pages (the calendar above all) start with their content.
+    compact_view = is_narrow
+    if PAGE_VIEW == "events":
         compact_view = st.toggle(
             "Compact mobile view",
             value=is_narrow,
@@ -3182,9 +3225,7 @@ def main():
         render_feedback_submission(feedback_df, df_up, df_past)
 
     if PAGE_VIEW == "calendar":
-        calendar_events = pd.concat([df_up, df_past], ignore_index=True)
         render_community_calendar_section(feedback_df, df_up, df_past, narrow_viewport=is_narrow)
-        render_booking_section(calendar_events)
 
     if PAGE_VIEW == "admin":
         render_moderator_access()
@@ -3204,6 +3245,7 @@ def main():
         )
         render_speaker_directory(df_past, speaker_aliases)
 
+    st.caption(f"Data source: {pulse_source} | Last refresh: {pulse_saved_at or 'n/a'}")
     st.markdown(
         '<div class="footer-text">Copyright © 2026 Katherine Bulac for Data Engineering Pilipinas Community.</div>',
         unsafe_allow_html=True,
