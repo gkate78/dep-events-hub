@@ -9,6 +9,7 @@ Streamlit analytics app for Data Engineering Pilipinas Meetup data, powered by M
 - Pulls upcoming and past events from Meetup GraphQL and groups them into series by title (DataMasters, AI Study Group, Open Track, DEB Learning Sessions, Data Presenters Online, Kumustahan & Tambayan, Community Meetups, Talks & Workshops); rules are in `src/meetup_dashboard/series.py`.
 - The Events page filters by series; `/Meetup_Events?series=<slug>` (e.g. `series=datamasters`) opens it filtered.
 - Insights page built around questions: how DEP is trending, which series are growing or fading, what draws a crowd, who is speaking and what attendees think, each compared with the previous 6 or 12 months and summed up in one sentence. Calculations are in `src/meetup_dashboard/insights.py`.
+- Records the Meetup member count once a day (Manila time) in the `member_counts` table of the snapshot database, and charts membership growth on Insights from the second day. Needs a SQLite `SNAPSHOT_PATH`, as in production.
 - Provides a speaker dropdown with event details for each selected facilitator.
 - Includes a community feedback page where attendees signed in with Google rate each past event once.
 - Includes a Booking Calendar page for the full DEP schedule and speaker booking requests, with popup booking form validation and preserved entries on invalid submit.

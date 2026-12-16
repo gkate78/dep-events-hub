@@ -422,7 +422,57 @@ def _ensure_snapshot_sqlite_schema(path: str) -> None:
                 payload_json TEXT
             )
             """)
+        # One row per day (Manila time), kept across refreshes so Insights can
+        # chart membership growth. The snapshot table above only keeps the latest.
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS member_counts (
+                day TEXT PRIMARY KEY,
+                member_count INTEGER NOT NULL,
+                recorded_at TEXT NOT NULL
+            )
+            """)
         conn.commit()
+
+
+def record_member_count(path: str, member_count: int, recorded_at: str) -> None:
+    """Store today's member count; a later refresh the same day replaces it."""
+    import sqlite3
+
+    _ensure_snapshot_sqlite_schema(path)
+    stamp = pd.Timestamp(recorded_at)
+    stamp = stamp.tz_localize("UTC") if stamp.tzinfo is None else stamp
+    day = stamp.tz_convert(insights.EVENT_TZ).date().isoformat()
+    with sqlite3.connect(path) as conn:
+        conn.execute(
+            """
+            INSERT INTO member_counts (day, member_count, recorded_at) VALUES (?, ?, ?)
+            ON CONFLICT(day) DO UPDATE SET
+                member_count = excluded.member_count,
+                recorded_at = excluded.recorded_at
+            """,
+            (day, int(member_count), recorded_at),
+        )
+        conn.commit()
+
+
+def load_member_history(path: str) -> pd.DataFrame:
+    """Recorded member counts, oldest first. Empty unless the snapshot is SQLite."""
+    import sqlite3
+
+    empty = pd.DataFrame(columns=["day", "member_count"])
+    if not _is_sqlite_path(path) or not os.path.exists(path):
+        return empty
+    try:
+        _ensure_snapshot_sqlite_schema(path)
+        with sqlite3.connect(path) as conn:
+            history = pd.read_sql_query(
+                "SELECT day, member_count FROM member_counts ORDER BY day", conn
+            )
+    except Exception as exc:
+        logger.warning("Unable to load member history from %s: %s", path, exc)
+        return empty
+    history["day"] = pd.to_datetime(history["day"])
+    return history
 
 
 def _save_snapshot_to_sqlite(path: str, payload: dict[str, Any]) -> None:
@@ -1593,6 +1643,9 @@ def save_snapshot(df_up, df_past, member_count):
 
     if _is_sqlite_path(SNAPSHOT_PATH):
         _save_snapshot_to_sqlite(SNAPSHOT_PATH, payload)
+        # Zero means Meetup did not report a count; don't record it as a drop.
+        if payload["member_count"] > 0:
+            record_member_count(SNAPSHOT_PATH, payload["member_count"], payload["saved_at"])
         return
 
     directory = os.path.dirname(SNAPSHOT_PATH)
@@ -2232,7 +2285,9 @@ def _change_label(change) -> str | None:
     return None if change is None else f"{change * 100:+.0f}%"
 
 
-def render_insights_page(df_past, feedback_df, speaker_aliases, plotly_template) -> None:
+def render_insights_page(
+    df_past, feedback_df, speaker_aliases, plotly_template, member_history=None
+) -> None:
     st.subheader("Insights")
     st.caption(
         "What DEP's events say about the community, each compared with the period before. "
@@ -2312,6 +2367,7 @@ def render_insights_page(df_past, feedback_df, speaker_aliases, plotly_template)
         fig.add_vline(x=boundary, line_dash="dot", line_color="#5b6372")
         st.plotly_chart(_style_chart(fig, plotly_template), width="stretch")
     st.caption(f"The dotted line marks where the {window.label()} begin.")
+    render_member_growth(member_history, plotly_template)
 
     # 2. Series
     st.markdown('<div id="series"></div>', unsafe_allow_html=True)
@@ -2478,6 +2534,28 @@ def render_insights_page(df_past, feedback_df, speaker_aliases, plotly_template)
         rated, held = int(ratings["Events rated"].sum()), len(events)
         _takeaway(f"{rated} of {held} past events have at least one rating.")
         render_responsive_table(ratings)
+
+
+def render_member_growth(member_history, plotly_template) -> None:
+    st.markdown("**Meetup members**")
+    if member_history is None or member_history.empty:
+        st.caption(
+            "Member counts are recorded once a day from the next data refresh; "
+            "a growth chart appears here once there are two days."
+        )
+        return
+    st.caption(insights.member_growth_takeaway(member_history))
+    if len(member_history) < 2:
+        return
+    fig = px.line(
+        member_history,
+        x="day",
+        y="member_count",
+        markers=len(member_history) <= 31,
+        labels={"day": "", "member_count": "Members"},
+    )
+    fig.update_traces(line=dict(color="#0638a8", width=3))
+    st.plotly_chart(_style_chart(fig, plotly_template, height=260), width="stretch")
 
 
 def render_speaker_directory(df_past, speaker_aliases) -> None:
@@ -3117,7 +3195,13 @@ def main():
             render_admin_booking_page(bookings_df)
 
     if PAGE_VIEW == "insights":
-        render_insights_page(df_past, feedback_df, speaker_aliases, plotly_template)
+        render_insights_page(
+            df_past,
+            feedback_df,
+            speaker_aliases,
+            plotly_template,
+            member_history=load_member_history(SNAPSHOT_PATH),
+        )
         render_speaker_directory(df_past, speaker_aliases)
 
     st.markdown(

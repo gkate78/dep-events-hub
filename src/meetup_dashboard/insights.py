@@ -349,6 +349,19 @@ def weekday_takeaway(by_weekday: pd.DataFrame) -> str:
     )
 
 
+def member_growth_takeaway(history: pd.DataFrame) -> str:
+    """One sentence on recorded membership; ``history`` has day and member_count."""
+    if history is None or history.empty:
+        return "No member counts recorded yet."
+    first, last = history.iloc[0], history.iloc[-1]
+    latest = f"{int(last['member_count']):,} members on {last['day']:%b %d, %Y}"
+    if len(history) < 2:
+        return f"{latest}, the first day recorded. A growth chart appears from the second day."
+    change = int(last["member_count"]) - int(first["member_count"])
+    direction = "up" if change >= 0 else "down"
+    return f"{latest}, {direction} {abs(change):,} since {first['day']:%b %d, %Y}."
+
+
 def speaker_takeaway(pipeline: pd.DataFrame, appearances: pd.DataFrame) -> str:
     if pipeline.empty or appearances is None or appearances.empty:
         return "No speakers are listed on past events yet."
