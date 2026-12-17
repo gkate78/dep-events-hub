@@ -12,7 +12,7 @@ This roadmap prioritizes a fast, safe return to a known-good state after a failu
 
 ## Phase 2 — reliability and operations
 
-1. Store scheduled snapshots in S3 or another shared durable store. The current GitHub Actions file-backend snapshot is ephemeral and does not update the deployed volume.
+1. ~~Run the scheduled snapshot where the deployed volume is.~~ Done: a daily Dokploy schedule runs `fetch_snapshot.py` inside the app container and fails visibly when the live API is unreachable (README, "Daily data refresh"). The old GitHub Actions job wrote to a throwaway runner and was removed.
 2. Send structured logs and errors to a central monitoring service; alert on stale snapshots, failed backups, failed writes, and failed Meetup refreshes.
 3. Add a release checklist: database backup, deploy, health check, smoke test, and rollback decision.
 4. Add a staging environment and automated browser tests for the public booking and moderator flows.
