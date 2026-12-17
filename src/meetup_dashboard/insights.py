@@ -412,3 +412,125 @@ def speaker_takeaway(pipeline: pd.DataFrame, appearances: pd.DataFrame) -> str:
         f"{int(latest['first_time'])} people spoke for the first time in {int(latest['year'])}. "
         f"{int((talks >= 2).sum())} of {len(talks)} speakers have spoken more than once."
     )
+
+
+# --- Home page highlights: recent activity only, so old hits don't crowd out new ---
+
+HOME_WINDOW_MONTHS = 6
+
+
+@dataclass(frozen=True)
+class Highlight:
+    """One card on the home page. ``event`` is the event row when the card names one."""
+
+    label: str
+    value: str
+    detail: str
+    event: dict[str, Any] | None = None
+
+
+def first_time_speakers(appearances: pd.DataFrame, window: Window) -> pd.DataFrame:
+    """People whose first talk was in the recent window, most recent first."""
+    columns = ["Speaker", "when"]
+    if appearances is None or appearances.empty:
+        return pd.DataFrame(columns=columns)
+    part = appearances.copy()
+    part["when"] = pd.to_datetime(part["Date and Time"], errors="coerce", utc=True)
+    part = part.dropna(subset=["when"])
+    first = part.sort_values("when").drop_duplicates("Speaker Key", keep="first")
+    start, end = window.recent_start.tz_convert("UTC"), window.now.tz_convert("UTC")
+    new = first[(first["when"] > start) & (first["when"] <= end)]
+    new = pd.DataFrame({"Speaker": new["Canonical Speaker"], "when": new["when"]})
+    return new.sort_values("when", ascending=False)[columns].reset_index(drop=True)
+
+
+def _trend_highlight(events: pd.DataFrame, window: Window) -> Highlight:
+    periods = compare_periods(events, window)
+    recent, prior = periods["recent"], periods["prior"]
+    label = "RSVPs per event"
+    if recent["events"] == 0:
+        return Highlight(label, "No events", f"None held in the {window.label()}.")
+    median = recent["median_attendance"]
+    value = f"{_fmt(median)} median" if median is not None else f"{recent['events']} events"
+    detail = f"{recent['events']} events in the {window.label()}"
+    change = pct_change(median, prior["median_attendance"])
+    if change is not None:
+        direction = "up" if change > 0 else "down"
+        detail += (
+            f", {direction} {_pct(change)} from {_fmt(prior['median_attendance'])} "
+            f"in the {window.months} months before"
+        )
+    return Highlight(label, value, detail + ".")
+
+
+def _crowd_highlight(events: pd.DataFrame, window: Window) -> Highlight:
+    label = "Biggest recent crowd"
+    top = top_events(events, window, n=1)
+    if top.empty:
+        return Highlight(label, "n/a", f"No RSVP figures for the {window.label()}.")
+    row = top.iloc[0]
+    detail = f"{int(row['attendance']):,} RSVPs on {row['when']:%b %d, %Y} · {row['series']}"
+    return Highlight(label, "", detail, event=row.to_dict())
+
+
+def _series_highlight(events: pd.DataFrame, window: Window) -> Highlight:
+    label = "Series on the move"
+    card = series_scorecard(events, window)
+    if card.empty:
+        return Highlight(label, "n/a", "No series data yet.")
+    growing = card[card["Status"] == "Growing"].dropna(subset=["Change"])
+    if not growing.empty:
+        row = growing.loc[growing["Change"].idxmax()]
+        return Highlight(
+            label,
+            str(row["Series"]),
+            f"Median RSVPs up {_pct(row['Change'])}, from {_fmt(row['Median RSVPs (before)'])} "
+            f"to {_fmt(row['Median RSVPs (recent)'])}.",
+        )
+    new = card[card["Status"] == "New"]
+    if not new.empty:
+        row = new.iloc[0]
+        held = int(row["Events (recent)"])
+        count = f"{held} event{'s' if held != 1 else ''}"
+        first_held = events.loc[events["series"] == row["Series"], "when"].min()
+        if first_held > window.prior_start:
+            detail = f"New in the {window.label()}: {count} so far."
+        else:
+            detail = (
+                f"Back after a break: {count} in the {window.label()}, "
+                f"none in the {window.months} months before."
+            )
+        return Highlight(label, str(row["Series"]), detail)
+    active = card[card["Events (recent)"] > 0]
+    if active.empty:
+        return Highlight(label, "Quiet", f"No series ran in the {window.label()}.")
+    row = active.loc[active["Events (recent)"].idxmax()]
+    return Highlight(
+        label,
+        str(row["Series"]),
+        f"The busiest series, with {int(row['Events (recent)'])} events in the "
+        f"{window.label()}. No series grew its RSVPs by more than {_pct(CHANGE_THRESHOLD)}.",
+    )
+
+
+def _speaker_highlight(appearances: pd.DataFrame, window: Window) -> Highlight:
+    label = "New speakers"
+    new = first_time_speakers(appearances, window)
+    if new.empty:
+        return Highlight(label, "0", f"No first-time speakers in the {window.label()}.")
+    names = new["Speaker"].head(3).tolist()
+    more = len(new) - len(names)
+    listed = ", ".join(names) + (f" and {more} more" if more > 0 else "")
+    return Highlight(label, str(len(new)), f"First talks in the {window.label()}: {listed}.")
+
+
+def home_highlights(
+    events: pd.DataFrame, appearances: pd.DataFrame, window: Window
+) -> list[Highlight]:
+    """The home page's cards: how events are doing lately, not of all time."""
+    return [
+        _trend_highlight(events, window),
+        _crowd_highlight(events, window),
+        _series_highlight(events, window),
+        _speaker_highlight(appearances, window),
+    ]

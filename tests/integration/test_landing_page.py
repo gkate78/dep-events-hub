@@ -98,3 +98,24 @@ def test_up_next_shows_each_events_format(offline_dashboard, online, label):
     rows = [md.value for md in at.markdown if md.value.startswith("**") and "<a href" in md.value]
     assert len(rows) == 1
     assert rows[0].endswith(f" · {label}")
+
+
+def test_home_leads_with_recent_highlights(series_events):
+    at = run_page("meetup.py")
+
+    headers = [header.value for header in at.subheader]
+    assert headers.index("Lately at DEP") < headers.index("Why a hub?")
+    text = page_text(at)
+    assert "RSVPs per event" in text
+    assert "Biggest recent crowd" in text
+    assert "DEP Open Track Demo Day" in text
+    assert ("See all insights", "Insights", "") in _links(at)
+
+
+def test_home_skips_highlights_without_past_events(offline_dashboard):
+    offline_dashboard(upcoming=[], past=[])
+
+    at = run_page("meetup.py")
+
+    assert not at.exception
+    assert "Lately at DEP" not in [header.value for header in at.subheader]

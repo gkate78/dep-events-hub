@@ -2433,7 +2433,39 @@ def _event_date(row) -> str:
     return "" if pd.isna(when) else when.strftime("%b %d, %Y")
 
 
-def render_landing_page(df_up, df_past, member_count) -> None:
+def render_home_highlights(df_past, speaker_aliases) -> None:
+    """Recent highlights from Insights, so the home page leads with what's new."""
+    events = insights.prepare_events(df_past)
+    if events.empty:
+        return
+    window = insights.make_window(insights.HOME_WINDOW_MONTHS)
+    highlights = insights.home_highlights(
+        events, speaker_appearances(df_past, speaker_aliases), window
+    )
+    st.subheader("Lately at DEP")
+    st.caption(
+        f"The {window.label()}, compared with the {window.months} months before. "
+        "RSVPs are people who said they would go."
+    )
+    cols = st.columns(len(highlights))
+    for index, (col, item) in enumerate(zip(cols, highlights, strict=True)):
+        with col.container(border=True, key=f"home_highlight_{index}"):
+            st.caption(item.label)
+            if item.event is not None:
+                value = format_event_link(
+                    item.event.get("Event Title", ""), item.event.get("Event URL", "")
+                )
+            else:
+                value = html.escape(item.value)
+            st.markdown(
+                f'<div class="home-highlight-value">{value}</div>'
+                f'<div class="home-highlight-detail">{html.escape(item.detail)}</div>',
+                unsafe_allow_html=True,
+            )
+    nav_link("views/03_Insights.py", "See all insights")
+
+
+def render_landing_page(df_up, df_past, member_count, speaker_aliases=None) -> None:
     overview = series_overview(df_up, df_past)
     named_series = [item for item in overview if item["series"].pattern is not None]
 
@@ -2476,6 +2508,8 @@ def render_landing_page(df_up, df_past, member_count) -> None:
             f'</div><div class="landing-stat-label">{label}</div></div>',
             unsafe_allow_html=True,
         )
+
+    render_home_highlights(df_past, speaker_aliases)
 
     st.subheader("Why a hub?")
     st.markdown(
@@ -3226,6 +3260,32 @@ def main():
                 font-weight: 800;
                 color: var(--dep-blue);
             }
+            /* Same-height highlight cards in a row (columns stack on phones). */
+            [data-testid="stColumn"]:has([class*="st-key-home_highlight_"])
+                > [data-testid="stVerticalBlock"] {
+                height: 100%;
+            }
+            [data-testid="stLayoutWrapper"]:has(> [class*="st-key-home_highlight_"]) {
+                flex-grow: 1;
+            }
+            [class*="st-key-home_highlight_"] {
+                align-self: stretch;
+            }
+            .home-highlight-value {
+                font-size: 1.15rem;
+                font-weight: 800;
+                color: var(--dep-blue);
+                line-height: 1.3;
+                overflow-wrap: anywhere;
+            }
+            .home-highlight-value a {
+                color: var(--dep-blue);
+            }
+            .home-highlight-detail {
+                font-size: 0.85rem;
+                color: var(--dep-text-subtle);
+                margin-top: 4px;
+            }
             .landing-stat-label {
                 font-size: 0.85rem;
                 color: var(--dep-text-subtle);
@@ -3348,7 +3408,7 @@ def main():
             "Some metrics may be out of date."
         )
     if PAGE_VIEW == "home":
-        render_landing_page(df_up, df_past, member_count)
+        render_landing_page(df_up, df_past, member_count, speaker_aliases)
     # Only the Events tables change in compact view, so the toggle lives there
     # and other pages (the calendar above all) start with their content.
     compact_view = is_narrow

@@ -127,3 +127,84 @@ def test_ratings_by_series(events):
         "Events held": 6,
     }
     assert ins.ratings_by_series(events, pd.DataFrame()).empty
+
+
+# --- Home page highlights ---
+
+HOME_PAST = _events(
+    [
+        ("A | DataMasters Episode 1", "2026-01-10T19:00:00+08:00", 20, "Ana Cruz"),
+        ("B | DataMasters Episode 2", "2026-02-10T19:00:00+08:00", 22, ""),
+        ("C | DataMasters Episode 3", "2026-03-10T19:00:00+08:00", 24, ""),
+        ("D | DataMasters Episode 4", "2026-07-10T19:00:00+08:00", 30, "Ana Cruz"),
+        ("E | DataMasters Episode 5", "2026-09-10T19:00:00+08:00", 34, "Ben Reyes"),
+        ("F | DataMasters Episode 6", "2026-11-10T19:00:00+08:00", 36, "Dan Uy & Eva Sy"),
+        ("AI Study Group: RAG", "2024-03-01T19:00:00+08:00", 300, "Cara Lim"),
+    ]
+)
+
+
+def _highlights(df):
+    window = ins.make_window(ins.HOME_WINDOW_MONTHS, now=NOW)
+    return ins.home_highlights(ins.prepare_events(df), speaker_appearances(df), window)
+
+
+def test_home_highlights_cover_only_the_last_six_months():
+    trend, crowd, series, speakers = _highlights(HOME_PAST)
+
+    assert (trend.label, trend.value) == ("RSVPs per event", "34 median")
+    assert trend.detail == ("3 events in the last 6 months, up 55% from 22 in the 6 months before.")
+    # The all-time biggest event (300 RSVPs, 2024) is too old to show.
+    assert crowd.event["Event Title"] == "F | DataMasters Episode 6"
+    assert crowd.detail == "36 RSVPs on Nov 10, 2026 · DataMasters"
+    assert (series.value, series.detail) == (
+        "DataMasters",
+        "Median RSVPs up 55%, from 22 to 34.",
+    )
+    # Ana spoke before the window, so only Ben, Dan and Eva are new.
+    assert speakers.value == "3"
+    assert speakers.detail == "First talks in the last 6 months: Dan Uy, Eva Sy, Ben Reyes."
+
+
+def test_home_highlights_say_when_the_window_is_empty():
+    old = HOME_PAST[HOME_PAST["Event Title"].str.contains("Episode 1|RAG")]
+
+    trend, crowd, series, speakers = _highlights(old)
+
+    assert trend.value == "No events"
+    assert crowd.event is None and crowd.detail == "No RSVP figures for the last 6 months."
+    assert series.value == "Quiet"
+    assert speakers.value == "0"
+
+
+def test_a_new_series_is_called_out_when_none_is_growing():
+    df = _events(
+        [
+            ("A | DataMasters Episode 1", "2026-02-10T19:00:00+08:00", 30, ""),
+            ("B | DataMasters Episode 2", "2026-09-10T19:00:00+08:00", 30, ""),
+            ("AI Study Group: Agents", "2026-10-01T19:00:00+08:00", 25, ""),
+        ]
+    )
+
+    series = _highlights(df)[2]
+
+    assert (series.value, series.detail) == (
+        "AI Study Group",
+        "New in the last 6 months: 1 event so far.",
+    )
+
+
+def test_a_series_returning_after_a_break_is_not_called_new():
+    df = _events(
+        [
+            ("Open Track Kickoff", "2025-03-10T19:00:00+08:00", 40, ""),
+            ("DEP Open Track Demo Day", "2026-10-01T19:00:00+08:00", 50, ""),
+        ]
+    )
+
+    series = _highlights(df)[2]
+
+    assert (series.value, series.detail) == (
+        "Open Track",
+        "Back after a break: 1 event in the last 6 months, none in the 6 months before.",
+    )
