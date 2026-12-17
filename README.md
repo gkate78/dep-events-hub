@@ -5,7 +5,7 @@ Streamlit analytics app for Data Engineering Pilipinas Meetup data, powered by M
 **Live demo:** https://dep-events-hub.apps.vibecamp.ph/
 
 ## What this app does
-- Home is a landing page: what the hub is, the problem it solves, each event series with its next or latest event, and the next events.
+- Home is a landing page: what the hub is, "Lately at DEP" highlights from the last 6 months (RSVP trend, biggest recent crowd, the series on the move and new speakers, so older hits don't crowd out recent activity), the problem it solves, each event series with its next or latest event, and the next events.
 - Pulls upcoming and past events from Meetup GraphQL and groups them into series by title (DataMasters, AI Study Group, Open Track, DEB Learning Sessions, Data Presenters Online, Kumustahan & Tambayan, Community Meetups, Talks & Workshops); rules are in `src/meetup_dashboard/series.py`.
 - The Events page filters by series; `/Meetup_Events?series=<slug>` (e.g. `series=datamasters`) opens it filtered.
 - Insights page built around questions: how DEP is trending, which series are growing or fading, what draws a crowd, who is speaking and what attendees think, each compared with the previous 6 or 12 months and summed up in one sentence. Attendance figures are Meetup RSVP counts (people who said yes), so the app labels them RSVPs. Calculations are in `src/meetup_dashboard/insights.py`.
