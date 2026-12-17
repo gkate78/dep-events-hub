@@ -159,7 +159,10 @@ def speaker_appearances(df, speaker_aliases: Mapping[str, tuple[str, str]] | Non
     return expanded
 
 
-def build_speaker_leaderboard(df, speaker_aliases: Mapping[str, tuple[str, str]] | None = None):
+def build_speaker_leaderboard(
+    df, speaker_aliases: Mapping[str, tuple[str, str]] | None = None, *, latest_first=False
+):
+    """One row per speaker; most sessions first, or most recent talk first."""
     expanded = speaker_appearances(df, speaker_aliases)
     if expanded.empty:
         return pd.DataFrame(columns=["Speaker", "Sessions", "Avg RSVPs", "Last Session"])
@@ -171,10 +174,12 @@ def build_speaker_leaderboard(df, speaker_aliases: Mapping[str, tuple[str, str]]
     )
 
     grouped["Avg_Attendance"] = grouped["Avg_Attendance"].fillna(0)
-    grouped = grouped.sort_values(
-        by=["Sessions", "Avg_Attendance", "Last_Session", "Speaker"],
-        ascending=[False, False, False, True],
-    ).reset_index(drop=True)
+    order = ["Sessions", "Avg_Attendance", "Last_Session", "Speaker"]
+    if latest_first:
+        order = ["Last_Session", "Sessions", "Avg_Attendance", "Speaker"]
+    grouped = grouped.sort_values(by=order, ascending=[False, False, False, True]).reset_index(
+        drop=True
+    )
 
     grouped["Avg RSVPs"] = grouped["Avg_Attendance"].round().astype(int)
     grouped["Last Session"] = grouped["Last_Session"].dt.strftime("%b %d, %Y").fillna("-")

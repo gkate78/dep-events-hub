@@ -254,3 +254,32 @@ def test_format_event_mode_handles_snapshot_strings_and_missing_values():
     assert format_event_mode(None) == "TBA"
     assert format_event_mode(float("nan")) == "TBA"
     assert format_event_mode("maybe") == "TBA"
+
+
+def test_build_speaker_leaderboard_can_list_the_latest_talk_first():
+    df = pd.DataFrame(
+        [
+            {
+                "Event Title": "A",
+                "Date and Time": "2024-01-01",
+                "No. of Attendees": 90,
+                "Speakers": "Old Hand",
+            },
+            {
+                "Event Title": "B",
+                "Date and Time": "2024-02-01",
+                "No. of Attendees": 90,
+                "Speakers": "Old Hand",
+            },
+            {
+                "Event Title": "C",
+                "Date and Time": "2026-11-01",
+                "No. of Attendees": 20,
+                "Speakers": "New Voice",
+            },
+        ]
+    )
+
+    assert build_speaker_leaderboard(df)["Speaker"].tolist() == ["Old Hand", "New Voice"]
+    latest = build_speaker_leaderboard(df, latest_first=True)
+    assert latest["Speaker"].tolist() == ["New Voice", "Old Hand"]
