@@ -47,3 +47,31 @@ def test_moderator_signs_in_with_password_on_the_admin_page(dashboard_data, monk
     assert not at.exception, [item.value for item in at.exception]
     assert any("Moderator signed in" in item.value for item in at.success)
     assert "Moderator dashboard" in [header.value for header in at.subheader]
+
+
+def test_changing_a_status_emails_the_speaker(dashboard_data, monkeypatch):
+    sent = []
+    monkeypatch.setattr(dashboard, "ADMIN_PASSWORD", PASSWORD)
+    monkeypatch.setattr(dashboard, "send_booking_emails", lambda emails: sent.extend(emails))
+    for name, email in (("Ana Cruz", "ana@example.test"), ("Ben Reyes", "ben@example.test")):
+        dashboard.save_event_booking(
+            dashboard.EVENT_BOOKINGS_PATH,
+            {
+                "requested_datetime": (datetime.now(UTC) + timedelta(days=40)).isoformat(),
+                "speaker_name": name,
+                "email": email,
+                "talk_title": f"{name} talk",
+                "status": "Requested",
+            },
+        )
+    at = run_page(PAGE)
+    at.text_input(key="admin_password_input").input(PASSWORD)
+    at.button(key="admin_sign_in").click().run()
+    assert any("Booking emails are" in caption.value for caption in at.caption)
+
+    at.selectbox(key="admin_status_1").select("Approved")
+    next(button for button in at.button if button.label == "Save booking updates").click().run()
+
+    assert not at.exception, [item.value for item in at.exception]
+    assert [email.to for email in sent if email] == [("ben@example.test",)]
+    assert sent[0].subject == "Your speaker request is Approved: Ben Reyes talk"

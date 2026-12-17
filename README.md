@@ -235,6 +235,26 @@ Speaker booking requests:
 - The booking form includes a duration in minutes so organizers can avoid overlap on the same time window.
 - Booking status changes are persisted back to `EVENT_BOOKINGS_PATH`.
 
+Booking emails:
+- When a request is saved, everyone in `MODERATOR_EMAILS` gets an alert with the request
+  details and a link to the Admin page (replying reaches the speaker), and the speaker gets a
+  confirmation. When a moderator changes a request to Approved, Confirmed, Tentative or
+  Cancelled, the speaker gets an email with the new status.
+- Emails are sent in the background; if sending fails, the booking is still saved and the
+  error type is logged. The Admin page says whether booking emails are on.
+- **Gmail with an app password (current):** turn on 2-Step Verification for the sending
+  Google account, create an app password at https://myaccount.google.com/apppasswords, then set
+  `SMTP_USERNAME` (the Gmail address) and `SMTP_PASSWORD` (the 16-character app password).
+  Emails come from that address. Gmail allows about 500 emails a day.
+- **Mailjet (later):** set `MAILJET_API_KEY`, `MAILJET_SECRET_KEY` and `EMAIL_FROM` (a sender
+  verified in Mailjet). When both keys are set, Mailjet is used instead of Gmail; no code change
+  is needed.
+- Optional: `EMAIL_PROVIDER` (`smtp`, `mailjet` or `none`) to choose explicitly, `EMAIL_FROM_NAME`
+  (default `DEP Events Hub`), `SMTP_HOST`/`SMTP_PORT` for another SMTP server (default
+  `smtp.gmail.com`, `587`), and `APP_URL` (e.g. `https://dep-events-hub.apps.vibecamp.ph`) for the
+  Admin link; without it the link uses the address the visitor is on.
+- Set these as Dokploy environment variables (or in `.streamlit/secrets.toml`), never in the repo.
+
 ## Deployment runbook
 ### Streamlit Community Cloud
 1. Push this folder to GitHub.
@@ -256,7 +276,7 @@ Each variable must match its mount path exactly. A path that isn't mounted still
 
 #### Deployment checklist
 1. Provider: GitHub, repository `gkate78/dep-events-hub`, branch `main`, build path `/`.
-2. Set the runtime secrets `MEETUP_TOKEN` and `MODERATOR_EMAILS`. For Google sign-in, add a **File Mount** with the contents of your `secrets.toml` at `/app/.streamlit/secrets.toml` (Streamlit reads `[auth]` only from that file, not from environment variables). Until sign-in is configured, `ADMIN_PASSWORD` keeps the Admin page available.
+2. Set the runtime secrets `MEETUP_TOKEN` and `MODERATOR_EMAILS`, plus `SMTP_USERNAME` and `SMTP_PASSWORD` (or the Mailjet keys) for booking emails. For Google sign-in, add a **File Mount** with the contents of your `secrets.toml` at `/app/.streamlit/secrets.toml` (Streamlit reads `[auth]` only from that file, not from environment variables). Until sign-in is configured, `ADMIN_PASSWORD` keeps the Admin page available.
 3. Add the four BIND mounts and environment variables from the table above. The host files must exist before the first deploy; otherwise Docker creates a directory in their place.
 4. Keep the app port set to `8501` (or map Dokploy's `$PORT` to the container's `8501`).
 5. Leave `SNAPSHOT_BACKEND=file` unless you also configure S3 credentials.
@@ -368,6 +388,7 @@ src/meetup_dashboard/
   ├── insights.py           # Insights page calculations and takeaways
   ├── metrics.py            # Speaker names, leaderboard and pulse scoring
   ├── navigation.py         # Site pages and the header menu
+  ├── notifications.py      # Booking emails through Gmail (SMTP) or Mailjet
   └── snapshot.py           # Snapshot refresh helper
 meetup.py                  # Root Streamlit entrypoint: registers the pages
 fetch_snapshot.py          # Root snapshot fetch wrapper
