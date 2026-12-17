@@ -160,6 +160,14 @@ Use these when a question calls for a specific kind of story.
 
 **Takeaway:** When a framework fixes a redirect, keep the "where to next" on the client and pick it up where the framework lands you. Check that page paths resolve the same way in tests as in the real app.
 
+### 13. Rankings that let old hits hide recent activity
+
+**Problem:** The Insights page compares the last 6 or 12 months with the period before, but its rankings ignored that choice. The top speaker cards and the speaker dropdown ranked everyone by all-time sessions, so people who spoke often years ago filled the top while this year's speakers sat further down. The RSVPs-by-weekday chart also used all time, so old habits (for example weeknight talks) could outweigh where the crowds go now.
+
+**What I did:** The speaker cards now rank by talks in the chosen period, then by average RSVPs, and show each speaker's last talk. They follow the period picker. The dropdown still lists every speaker but puts the latest talk first. The weekday chart now covers the whole compared period (12 or 24 months). If that period has too few events per weekday to plot, it falls back to all time instead of showing an empty chart, and the caption says which period it shows. While editing the speaker cards, I also changed the name from Markdown escaping to HTML escaping, because the card is raw HTML.
+
+**Takeaway:** When a page lets people choose a period, every ranking on it should follow that choice, or say plainly that it doesn't. When a recent period has too little data to chart, fall back to a longer one and label which period the chart shows, so nobody mistakes it for the period they picked. Escape for where the text ends up: Markdown escaping does nothing inside HTML.
+
 ---
 
 ## Things I'd do differently

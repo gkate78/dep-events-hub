@@ -190,6 +190,45 @@ def relative_attendance_by_weekday(events: pd.DataFrame) -> pd.DataFrame:
     return grouped.sort_values("order").drop(columns="order").reset_index(drop=True)
 
 
+def weekday_events(events: pd.DataFrame, window: Window) -> tuple[pd.DataFrame, str]:
+    """Weekday comparison over the compared period, or all time when that is too thin.
+
+    Returns the chart rows and the period they cover, for the caption.
+    """
+    compared = events[(events["when"] > window.prior_start) & (events["when"] <= window.now)]
+    by_weekday = relative_attendance_by_weekday(compared)
+    if not by_weekday.empty:
+        return by_weekday, f"the last {2 * window.months} months"
+    return relative_attendance_by_weekday(events), "all time"
+
+
+def recent_speakers(appearances: pd.DataFrame, window: Window) -> pd.DataFrame:
+    """Speakers in the recent window: most talks first, then RSVPs, then latest talk."""
+    columns = ["Speaker", "Talks", "Avg RSVPs", "Last talk"]
+    if appearances is None or appearances.empty:
+        return pd.DataFrame(columns=columns)
+    part = appearances.copy()
+    part["when"] = pd.to_datetime(part["Date and Time"], errors="coerce", utc=True)
+    part["attendance"] = pd.to_numeric(part["No. of Attendees"], errors="coerce")
+    start, end = window.recent_start.tz_convert("UTC"), window.now.tz_convert("UTC")
+    part = part[(part["when"] > start) & (part["when"] <= end)]
+    if part.empty:
+        return pd.DataFrame(columns=columns)
+    grouped = part.groupby("Speaker Key").agg(
+        Speaker=("Canonical Speaker", "first"),
+        Talks=("when", "size"),
+        avg=("attendance", "mean"),
+        last=("when", "max"),
+    )
+    grouped["avg"] = grouped["avg"].fillna(0)
+    grouped = grouped.sort_values(
+        ["Talks", "avg", "last", "Speaker"], ascending=[False, False, False, True]
+    )
+    grouped["Avg RSVPs"] = grouped["avg"].round().astype(int)
+    grouped["Last talk"] = grouped["last"].dt.tz_convert(EVENT_TZ).dt.strftime("%b %d, %Y")
+    return grouped[columns].reset_index(drop=True)
+
+
 def speaker_pipeline(appearances: pd.DataFrame) -> pd.DataFrame:
     """Per year: people speaking for the first time and people returning."""
     if appearances is None or appearances.empty:
