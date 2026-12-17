@@ -104,7 +104,7 @@ source .venv/bin/activate
 DATA_TTL_SECONDS=86400 .venv/bin/python -m streamlit run meetup.py
 ```
 
-If you want automated snapshot refreshes (recommended to avoid live API hits), add a scheduled job (GitHub Actions or cron) that runs the included `fetch_snapshot.py` script. The repository contains a sample GitHub Actions workflow at `.github/workflows/snapshot.yml` that runs nightly and writes the snapshot to the configured backend. By default the workflow uses the file backend and only requires the `MEETUP_TOKEN` secret; S3 is optional and can be enabled later by changing `SNAPSHOT_BACKEND` and providing S3 secrets.
+`fetch_snapshot.py` fetches the latest Meetup data and saves the snapshot, and with a SQLite `SNAPSHOT_PATH` it also records the day's member count for the Insights membership chart. It exits with status `1` when the live API could not be read. In production it runs daily on Dokploy (see [Daily data refresh](#daily-data-refresh)). It must run where `SNAPSHOT_PATH` is the mounted production file; a run on GitHub Actions or another machine writes to a copy that the app never reads.
 
 ## Data files
 The app expects these runtime files to be writable:
@@ -257,6 +257,29 @@ Each variable must match its mount path exactly. A path that isn't mounted still
 5. Leave `SNAPSHOT_BACKEND=file` unless you also configure S3 credentials.
 6. Use **Deploy** to ship new code. **Rebuild** reuses the previously cloned source and does not pull `main`. A real deploy's build log shows a `Cloning Repo github.com/gkate78/dep-events-hub.git` line and `COPY . .` not marked `CACHED`.
 7. Confirm the health endpoint `/_stcore/health` responds with `200` after startup.
+8. Add the daily data refresh schedule below.
+
+#### Daily data refresh
+
+The app fetches Meetup data itself when its 24-hour cache expires, but only when someone visits. A daily schedule keeps the snapshot fresh and records the member count every day, so the membership chart on Insights has no gaps.
+
+In Dokploy, open the application's **Schedules** tab and add a schedule:
+
+| Field | Value |
+|---|---|
+| Task name | `Daily Meetup refresh` |
+| Schedule | `0 22 * * *` (22:00 UTC, which is 06:00 in Manila) |
+| Shell | `sh` |
+| Command | `cd /app && python fetch_snapshot.py` |
+| Enabled | On |
+
+The schedule runs inside the app container, so it uses the same environment variables and mounted `SNAPSHOT_PATH` as the app. If your Dokploy version has a time zone field, set it to `Asia/Manila` and use `0 6 * * *` instead.
+
+To check it, run the schedule once by hand (or run the command in the container terminal). A good run ends with `Snapshot fetch complete. source=Live API ... members=<count>`. A run that says `Snapshot not refreshed` exits with status `1` and shows as failed; check `MEETUP_TOKEN` and the container's network. Then confirm today's member count was saved:
+
+```sh
+python -c "import sqlite3, os; print(sqlite3.connect(os.environ['SNAPSHOT_PATH']).execute('SELECT * FROM member_counts ORDER BY day DESC LIMIT 3').fetchall())"
+```
 
 To check the mounts from the container terminal:
 
@@ -335,5 +358,4 @@ views/08_Admin.py          # Moderator booking management page
 docs/
 tests/
 .github/workflows/ci.yml
-.github/workflows/snapshot.yml
 ```
