@@ -25,7 +25,9 @@ The app uses a fixed light Streamlit theme so the interface stays readable on de
   - List view
 - **Booking request support**:
   - Popup booking form for speaker slots on available calendar dates
-  - Form entries are preserved on invalid submission, and email input is validated before save
+  - Speakers sign in with Google to request a slot; the request uses their Google email, and each account may have up to 3 requests waiting for review
+  - Signed-in moderators can book for a speaker by entering the speaker's email
+  - Form entries are preserved on invalid submission, and typed emails are validated before save
 - **Moderator booking management**:
   - The Admin page is available when Google sign-in with `MODERATOR_EMAILS`, or `ADMIN_PASSWORD`, is configured
   - Moderators sign in on the Admin page itself; the app has no sidebar

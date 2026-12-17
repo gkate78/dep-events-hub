@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 from meetup_dashboard.app import (
     load_seed_speaker_aliases,
     load_snapshot,
@@ -12,6 +14,7 @@ from meetup_dashboard.bookings import (
     format_booking_conflict_message,
     format_event_conflict_message,
     load_event_bookings,
+    pending_request_count,
     save_event_booking,
     save_event_bookings,
     slot_conflict_mask,
@@ -458,6 +461,7 @@ def test_event_booking_status_update_records_who_and_when(tmp_path):
     )
     bookings = load_event_bookings(str(path))
     assert bookings.loc[0, "updated_by"] == ""
+    assert bookings.loc[0, "requester_key"] == ""
     assert bookings.loc[0, "updated_at"] == ""
 
     updated, changed = update_event_booking_status(
@@ -495,3 +499,23 @@ def test_legacy_sqlite_schema_without_audit_columns_loads_and_saves(tmp_path):
     reloaded = load_event_bookings(str(path))
     assert reloaded.loc[0, "status"] == "Approved"
     assert reloaded.loc[0, "updated_by"] == "shared password"
+
+
+def test_pending_request_count_counts_only_future_pending_requests_by_that_person():
+    import pandas as pd
+
+    rows = [
+        ("2027-01-10T10:00:00Z", "Requested", "me"),
+        ("2027-01-11T10:00:00Z", "tentative", "me"),
+        ("2027-01-12T10:00:00Z", "Approved", "me"),
+        ("2027-01-13T10:00:00Z", "Cancelled", "me"),
+        ("2026-11-01T10:00:00Z", "Requested", "me"),
+        ("2027-01-14T10:00:00Z", "Requested", "someone-else"),
+        ("2027-01-15T10:00:00Z", "Requested", ""),
+    ]
+    bookings = pd.DataFrame(rows, columns=["requested_datetime", "status", "requester_key"])
+    now = datetime(2026, 12, 17, tzinfo=UTC)
+
+    assert pending_request_count(bookings, "me", now=now) == 2
+    assert pending_request_count(bookings, "", now=now) == 0
+    assert pending_request_count(bookings.drop(columns="requester_key"), "me", now=now) == 0

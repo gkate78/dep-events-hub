@@ -11,11 +11,18 @@ PAGE = "views/07_Booking_Calendar.py"
 
 
 @pytest.fixture
-def booking_date(offline_dashboard):
+def open_calendar(offline_dashboard):
     now = datetime.now(UTC)
     past = event("100", "Last Meetup", now - timedelta(days=30), **{"No. of Attendees": 30})
     offline_dashboard(upcoming=[], past=[past])
     return (now + timedelta(days=45)).date().isoformat()
+
+
+@pytest.fixture
+def booking_date(open_calendar, monkeypatch):
+    """A moderator, who books for a speaker and types the speaker's email."""
+    monkeypatch.setattr(dashboard, "is_moderator_authenticated", lambda: True)
+    return open_calendar
 
 
 def form_key(day: str) -> str:
@@ -123,3 +130,109 @@ def test_list_view_says_when_a_month_has_no_events(booking_date):
     at.segmented_control(key="calendar_view").set_value("List").run()
 
     assert "No events this month." in [i.value for i in at.info]
+
+
+# --- Google sign-in for speakers ---
+
+SPEAKER = {"key": "speaker-key", "email": "speaker@example.test", "name": "Signed In Speaker"}
+
+
+@pytest.fixture
+def visitor(open_calendar, monkeypatch):
+    """A visitor who is not a moderator; set the returned state to sign them in."""
+    state = {"oidc": True, "booker": None}
+    monkeypatch.setattr(dashboard, "is_moderator_authenticated", lambda: False)
+    monkeypatch.setattr(dashboard, "_oidc_configured", lambda: state["oidc"])
+    monkeypatch.setattr(dashboard, "current_booker", lambda: state["booker"])
+    monkeypatch.setattr(dashboard, "current_rater_key", lambda: None)
+    monkeypatch.setattr(dashboard.components, "html", lambda *args, **kwargs: None)
+    return open_calendar, state
+
+
+def input_keys(at):
+    return {text_input.key for text_input in at.text_input}
+
+
+def save_pending(count, key=SPEAKER["key"], status="Requested", days_ahead=60):
+    for number in range(count):
+        dashboard.save_event_booking(
+            dashboard.EVENT_BOOKINGS_PATH,
+            {
+                "requested_datetime": (
+                    datetime.now(UTC) + timedelta(days=days_ahead + number)
+                ).isoformat(),
+                "speaker_name": f"Earlier {number}",
+                "email": SPEAKER["email"],
+                "talk_title": "Earlier talk",
+                "status": status,
+                "requester_key": key,
+            },
+        )
+
+
+def test_signed_out_visitor_is_asked_to_sign_in(visitor):
+    day, _ = visitor
+
+    at = run_page(PAGE, {"book": day})
+
+    assert any(button.label == "Sign in with Google to book" for button in at.button)
+    assert f"{form_key(day)}_speaker" not in input_keys(at)
+    assert not any(button.label == "Submit booking request" for button in at.button)
+
+
+def test_booking_explains_when_sign_in_is_not_set_up(visitor):
+    day, state = visitor
+    state["oidc"] = False
+
+    at = run_page(PAGE, {"book": day})
+
+    assert any("needs Google sign-in" in info.value for info in at.info)
+    assert not any(button.label == "Submit booking request" for button in at.button)
+
+
+def test_signed_in_speaker_books_with_their_google_email(visitor):
+    day, state = visitor
+    state["booker"] = SPEAKER
+    at = run_page(PAGE, {"book": day})
+    key = form_key(day)
+
+    assert at.text_input(key=f"{key}_speaker").value == "Signed In Speaker"
+    assert at.text_input(key=f"{key}_google_email").disabled
+    assert f"{key}_email" not in input_keys(at)
+    at.text_input(key=f"{key}_title").input("Test Talk")
+    click(at, "Submit booking request")
+
+    with sqlite3.connect(dashboard.EVENT_BOOKINGS_PATH) as conn:
+        rows = conn.execute(
+            "SELECT speaker_name, email, status, requester_key FROM event_bookings"
+        ).fetchall()
+    assert rows == [("Signed In Speaker", "speaker@example.test", "Requested", "speaker-key")]
+
+
+def test_speaker_with_three_pending_requests_must_wait(visitor):
+    day, state = visitor
+    state["booker"] = SPEAKER
+    save_pending(dashboard.MAX_PENDING_BOOKINGS)
+
+    at = run_page(PAGE, {"book": day})
+
+    assert any("3 booking requests waiting for review" in info.value for info in at.info)
+    assert not any(button.label == "Submit booking request" for button in at.button)
+
+
+@pytest.mark.parametrize(
+    ("key", "status", "days_ahead"),
+    [
+        ("someone-else", "Requested", 60),
+        ("speaker-key", "Approved", 60),
+        ("speaker-key", "Requested", -60),
+    ],
+)
+def test_other_requests_do_not_count_towards_the_limit(visitor, key, status, days_ahead):
+    day, state = visitor
+    state["booker"] = SPEAKER
+    save_pending(dashboard.MAX_PENDING_BOOKINGS, key=key, status=status, days_ahead=days_ahead)
+
+    at = run_page(PAGE, {"book": day})
+
+    assert any(button.label == "Submit booking request" for button in at.button)
