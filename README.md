@@ -9,7 +9,7 @@ Streamlit analytics app for Data Engineering Pilipinas Meetup data, powered by M
 - Pulls upcoming and past events from Meetup GraphQL and groups them into series by title (DataMasters, AI Study Group, Open Track, DEB Learning Sessions, Data Presenters Online, Kumustahan & Tambayan, Community Meetups, Talks & Workshops); rules are in `src/meetup_dashboard/series.py`.
 - The Events page filters by series; `/Meetup_Events?series=<slug>` (e.g. `series=datamasters`) opens it filtered.
 - Insights page built around questions: how DEP is trending, which series are growing or fading, what draws a crowd, who is speaking and what attendees think, each compared with the previous 6 or 12 months and summed up in one sentence. Attendance figures are Meetup RSVP counts (people who said yes), so the app labels them RSVPs. Calculations are in `src/meetup_dashboard/insights.py`.
-- Records the Meetup member count once a day (Manila time) in the `member_counts` table of the snapshot database, and shows membership on Insights by month: each month's last count and the members gained or lost since the month before, from the second month recorded. Needs a SQLite `SNAPSHOT_PATH`, as in production. Months before the first recorded count are estimated from the join dates in Meetup's member export and shown as lighter bars. Only the monthly totals are committed (`src/meetup_dashboard/member_counts_estimated.csv`); refresh them from a new export by running `PYTHONPATH=src .venv/bin/python -m meetup_dashboard.member_estimates ~/Downloads/group_members.csv` from the repo folder on your own machine (not on Dokploy), then commit only that CSV and deploy. Keep the export outside the repo and never commit it, since it has names and member IDs.
+- Records the Meetup member count once a day (Manila time) in the `member_counts` table of the snapshot database, and shows membership on Insights by month: each month's last count and the members gained or lost since the month before, from the second month recorded. Needs a SQLite `SNAPSHOT_PATH`, as in production. Months before the first recorded count are estimated from the join dates in Meetup's member export and shown as lighter bars. Only the monthly totals are committed (`src/meetup_dashboard/member_counts_estimated.csv`); see [Membership estimates](#membership-estimates) to refresh them from a new export.
 - Provides a speaker dropdown with event details for each selected facilitator.
 - Includes a community feedback page where attendees signed in with Google rate each past event once.
 - Includes a Booking Calendar page for the full DEP schedule and speaker booking requests, with popup booking form validation and preserved entries on invalid submit.
@@ -294,6 +294,26 @@ ls -la --time-style=long-iso /data/sqlite/meetup/
 - If Dokploy shows Bad Gateway, first verify the app is running, the proxy target matches `$PORT`/`8501`, and the container logs include `Uvicorn server started on 0.0.0.0:<port>`.
 
 The runtime databases are intentionally ignored by Git and the Docker build context. If `speaker_overrides.db` is missing, the app still runs, but missing-speaker overrides and reviewed speaker aliases are not applied. Keep `FEEDBACK_FORM_URL` empty if you want only the in-app feedback page.
+
+### Membership estimates
+
+The monthly totals in `src/meetup_dashboard/member_counts_estimated.csv` come from the "Joined Group on" dates in Meetup's member export (organizer tools, Members, Export). Recorded daily counts always replace them, so a refresh is only needed to improve the months before recording began.
+
+Run it on your own machine from the repo folder, not on Dokploy. It uses Docker with Python 3.11, the same version as CI and the deployed image, so no local Python setup is needed:
+
+```bash
+git switch main && git pull --ff-only && git switch -c chore/refresh-member-estimates
+
+EXPORT=/mnt/c/Users/<you>/Downloads/group_members.csv   # path to the downloaded export
+
+docker run --rm -v "$PWD":/app -v "$(dirname "$EXPORT")":/exports:ro -w /app \
+  -u "$(id -u):$(id -g)" -e HOME=/tmp python:3.11-slim \
+  sh -c "pip install -q --user -r requirements.txt && PYTHONPATH=src python -m meetup_dashboard.member_estimates /exports/$(basename "$EXPORT")"
+```
+
+It takes about two minutes, mostly installing packages, and ends with `Wrote N months` and the last three totals. Warnings about `ScriptRunContext` or session state are harmless. Commit only `member_counts_estimated.csv`, open a PR, then Deploy.
+
+The export is mounted read-only and never copied into the repo. Keep it outside the repo and never commit it: it has names and member IDs.
 
 ### Health checks before go-live
 1. Launch app and verify `Data source: Live API` in the caption at the bottom of the page.

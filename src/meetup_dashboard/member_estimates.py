@@ -10,11 +10,12 @@ export itself has names and member IDs and must not be committed. The
 estimates count current members only: people who left the group are not in the
 export, so earlier months are somewhat low.
 
-Regenerate the totals from a fresh export, from the repo folder on your own
-machine (the package is not installed, so ``src`` goes on the path):
+Regenerate the totals from a fresh export on your own machine; the README's
+"Membership estimates" section has the Docker command. In any Python 3.11
+environment with the requirements installed, from the repo folder (the package
+is not installed, so ``src`` goes on the path):
 
-    PYTHONPATH=src .venv/bin/python -m meetup_dashboard.member_estimates \
-        ~/Downloads/group_members.csv
+    PYTHONPATH=src python -m meetup_dashboard.member_estimates path/to/group_members.csv
 """
 
 from __future__ import annotations
