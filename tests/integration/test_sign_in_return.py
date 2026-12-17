@@ -44,7 +44,7 @@ def test_feedback_sign_in_remembers_the_page(site):
     assert remembered and "Max-Age=600" in remembered[0]
 
 
-@pytest.mark.parametrize("page", ["feedback", "admin", "events"])
+@pytest.mark.parametrize("page", ["feedback", "admin", "events", "calendar"])
 def test_home_sends_a_signed_in_visitor_back(site, page):
     state, _ = site
     state.update(signed_in=True, cookie=page)

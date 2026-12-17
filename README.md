@@ -219,14 +219,19 @@ Speaker booking requests:
 - `DEP_EVENT_DURATION_MINUTES` (default `120`) controls the default existing Meetup event conflict window
 - `DEP_EVENT_TZ` (default `Asia/Manila`) controls booking display and naive datetime localization
 - Required columns: `requested_datetime`, `speaker_name`, `email`, `talk_title`, `submitted_at`
-- Optional columns: `duration_minutes`, `talk_summary`, `preferred_format`, `availability_notes`, `status`
+- Optional columns: `duration_minutes`, `talk_summary`, `preferred_format`, `availability_notes`, `status`, `requester_key`
+- Requesting a slot needs Google sign-in (the same `[auth]` section as feedback). Speakers book
+  under their Google email, which they can't change in the form, and may have up to 3 requests
+  waiting for review (`Requested` or `Tentative`, not yet past) at once. `requester_key` is the
+  same hash as `rater_key`. A signed-in moderator can book for a speaker by typing the speaker's
+  email, with no limit. Without `[auth]`, only moderators can book.
 - Status values currently used in the app: `Requested`, `Approved`, `Tentative`, `Confirmed`, `Cancelled`
 - `ADMIN_PASSWORD` enables the Admin page, where signed-in moderators can review booking requests, filter by status, and update request status.
 - Existing stored status values are preserved if they do not match the built-in status list; moderators can still move those requests to a built-in status.
 - The Booking Calendar page appends each new request to the configured store and keeps it in persistent storage.
 - Future bookings are checked against existing requests and against a default DEP event window to reduce double booking.
 - The booking modal preserves entered values when a submission fails validation or conflicts, so users do not lose their input.
-- Email addresses are validated before a request is saved.
+- Email addresses typed by moderators are validated before a request is saved.
 - The booking form includes a duration in minutes so organizers can avoid overlap on the same time window.
 - Booking status changes are persisted back to `EVENT_BOOKINGS_PATH`.
 
@@ -321,7 +326,7 @@ The export is mounted read-only and never copied into the repo. Keep it outside 
 3. Confirm event links open correctly and no table rendering breaks on special characters.
 4. Confirm charts render on desktop and mobile viewport.
 5. Confirm speaker leaderboard does not include placeholder values such as `nan` or `-`, and check logs/config to verify `SPEAKER_OVERRIDES_PATH` points at the mounted override DB.
-6. Confirm the Booking Calendar page can append a booking request to persistent storage.
+6. Confirm the Booking Calendar page asks for Google sign-in, and that a signed-in account can append a booking request to persistent storage.
 
 ## Quality gates
 This repo includes CI checks:
