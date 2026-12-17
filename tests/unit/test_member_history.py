@@ -3,7 +3,7 @@ import sqlite3
 import pandas as pd
 
 from meetup_dashboard import app as dashboard
-from meetup_dashboard.insights import member_growth_takeaway
+from meetup_dashboard.insights import member_growth_takeaway, monthly_members
 
 
 def test_one_row_per_manila_day_and_later_refresh_wins(tmp_path):
@@ -50,14 +50,47 @@ def test_member_history_is_empty_without_a_sqlite_snapshot(tmp_path):
     assert dashboard.load_member_history(str(tmp_path / "snapshot.json")).empty
 
 
-def test_member_growth_takeaway():
-    history = pd.DataFrame(
-        {"day": pd.to_datetime(["2026-12-01", "2026-12-16"]), "member_count": [6346, 6371]}
+def daily(*rows):
+    days, counts = zip(*rows, strict=True)
+    return pd.DataFrame({"day": pd.to_datetime(list(days)), "member_count": list(counts)})
+
+
+def test_monthly_members_keeps_each_months_last_count():
+    history = daily(
+        ("2026-10-03", 6250),
+        ("2026-10-31", 6290),
+        ("2026-11-15", 6320),
+        ("2026-11-30", 6346),
+        ("2026-12-01", 6346),
+        ("2026-12-16", 6371),
     )
+
+    monthly = monthly_members(history)
+
+    assert monthly["month"].dt.strftime("%Y-%m").tolist() == ["2026-10", "2026-11", "2026-12"]
+    assert monthly["member_count"].tolist() == [6290, 6346, 6371]
+    assert monthly["change"].tolist()[1:] == [56, 25]
+    assert pd.isna(monthly["change"].iloc[0])
+
+
+def test_member_growth_takeaway_reads_by_month():
+    history = daily(("2026-10-31", 6290), ("2026-11-30", 6346), ("2026-12-16", 6371))
+
     assert member_growth_takeaway(history) == (
-        "6,371 members on Dec 16, 2026, up 25 since Dec 01, 2026."
+        "6,371 members in December 2026, up 25 from November 2026. " "Up 81 since October 2026."
     )
-    assert member_growth_takeaway(history.tail(1)).startswith(
-        "6,371 members on Dec 16, 2026, the first day recorded."
+    assert member_growth_takeaway(history.tail(2)) == (
+        "6,371 members in December 2026, up 25 from November 2026."
+    )
+    assert member_growth_takeaway(history.tail(1)) == (
+        "6,371 members in December 2026, the first month recorded. "
+        "Monthly growth appears from next month."
+    )
+    assert member_growth_takeaway(daily(("2026-11-30", 6346), ("2026-12-16", 6340))) == (
+        "6,340 members in December 2026, down 6 from November 2026."
+    )
+    assert member_growth_takeaway(daily(("2026-11-30", 6346), ("2026-12-16", 6346))) == (
+        "6,346 members in December 2026, no change from November 2026."
     )
     assert member_growth_takeaway(history.iloc[0:0]) == "No member counts recorded yet."
+    assert monthly_members(history.iloc[0:0]).empty
