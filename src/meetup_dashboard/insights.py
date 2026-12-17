@@ -351,17 +351,49 @@ def weekday_takeaway(by_weekday: pd.DataFrame) -> str:
     )
 
 
-def member_growth_takeaway(history: pd.DataFrame) -> str:
-    """One sentence on recorded membership; ``history`` has day and member_count."""
+def monthly_members(history: pd.DataFrame) -> pd.DataFrame:
+    """One row per calendar month: the month's last recorded count and its change.
+
+    ``history`` has ``day`` and ``member_count`` (one row per day). Members
+    don't join daily, so the Insights page reads growth month by month. The
+    current month's count is the latest so far. ``change`` is against the
+    previous recorded month and is empty for the first one.
+    """
+    columns = ["month", "day", "member_count", "change"]
     if history is None or history.empty:
+        return pd.DataFrame(columns=columns)
+    part = history.assign(day=pd.to_datetime(history["day"])).dropna(subset=["day"])
+    part = part.sort_values("day")
+    part["month"] = part["day"].dt.to_period("M").dt.to_timestamp()
+    monthly = part.groupby("month", as_index=False).last()[["month", "day", "member_count"]]
+    monthly["member_count"] = monthly["member_count"].astype(int)
+    monthly["change"] = monthly["member_count"].diff()
+    return monthly[columns].reset_index(drop=True)
+
+
+def member_growth_takeaway(history: pd.DataFrame) -> str:
+    """One sentence on membership by month; ``history`` has day and member_count."""
+    monthly = monthly_members(history)
+    if monthly.empty:
         return "No member counts recorded yet."
-    first, last = history.iloc[0], history.iloc[-1]
-    latest = f"{int(last['member_count']):,} members on {last['day']:%b %d, %Y}"
-    if len(history) < 2:
-        return f"{latest}, the first day recorded. A growth chart appears from the second day."
-    change = int(last["member_count"]) - int(first["member_count"])
-    direction = "up" if change >= 0 else "down"
-    return f"{latest}, {direction} {abs(change):,} since {first['day']:%b %d, %Y}."
+    last = monthly.iloc[-1]
+    latest = f"{int(last['member_count']):,} members in {last['month']:%B %Y}"
+    if len(monthly) < 2:
+        return f"{latest}, the first month recorded. Monthly growth appears from next month."
+    prev = monthly.iloc[-2]
+    change = int(last["change"])
+    text = f"{latest}, {_signed_members(change)} from {prev['month']:%B %Y}."
+    if len(monthly) > 2:
+        first = monthly.iloc[0]
+        total = int(last["member_count"]) - int(first["member_count"])
+        text += f" {_signed_members(total).capitalize()} since {first['month']:%B %Y}."
+    return text
+
+
+def _signed_members(change: int) -> str:
+    if change == 0:
+        return "no change"
+    return f"{'up' if change > 0 else 'down'} {abs(change):,}"
 
 
 def speaker_takeaway(pipeline: pd.DataFrame, appearances: pd.DataFrame) -> str:

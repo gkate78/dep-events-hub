@@ -2629,24 +2629,40 @@ def render_insights_page(
 
 
 def render_member_growth(member_history, plotly_template) -> None:
-    st.markdown("**Meetup members**")
-    if member_history is None or member_history.empty:
+    st.markdown("**Meetup members by month**")
+    monthly = insights.monthly_members(member_history)
+    if monthly.empty:
         st.caption(
-            "Member counts are recorded once a day from the next data refresh; "
-            "a growth chart appears here once there are two days."
+            "Member counts are saved with each daily data refresh; "
+            "monthly growth appears here once two months are recorded."
         )
         return
     st.caption(insights.member_growth_takeaway(member_history))
-    if len(member_history) < 2:
+    growth = monthly.dropna(subset=["change"])
+    if growth.empty:
         return
-    fig = px.line(
-        member_history,
-        x="day",
-        y="member_count",
-        markers=len(member_history) <= 31,
-        labels={"day": "", "member_count": "Members"},
+    growth = growth.assign(
+        label=growth["month"].dt.strftime("%b %Y"),
+        direction=growth["change"].map(lambda c: "Lost" if c < 0 else "Gained"),
+        change=growth["change"].astype(int),
     )
-    fig.update_traces(line=dict(color="#0638a8", width=3))
+    fig = px.bar(
+        growth,
+        x="label",
+        y="change",
+        text="change",
+        color="direction",
+        color_discrete_map={"Gained": "#0638a8", "Lost": "#ce1427"},
+        custom_data=["member_count"],
+        labels={"label": "", "change": "Members gained"},
+    )
+    fig.update_traces(
+        texttemplate="%{text:+,}",
+        textposition="outside",
+        cliponaxis=False,
+        hovertemplate="%{x}: %{y:+,} members<br>%{customdata[0]:,} in total<extra></extra>",
+    )
+    fig.update_layout(showlegend=False, xaxis_type="category")
     st.plotly_chart(_style_chart(fig, plotly_template, height=260), width="stretch")
 
 

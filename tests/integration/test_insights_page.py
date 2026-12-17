@@ -77,15 +77,18 @@ def test_insights_page_with_no_past_events(offline_dashboard):
 def test_insights_charts_recorded_membership(two_years):
     from meetup_dashboard import app as dashboard
 
-    dashboard.record_member_count(dashboard.SNAPSHOT_PATH, 6346, "2026-12-01T01:00:00+00:00")
+    # Several days in one month count as that month's last value.
+    dashboard.record_member_count(dashboard.SNAPSHOT_PATH, 6320, "2026-11-10T01:00:00+00:00")
+    dashboard.record_member_count(dashboard.SNAPSHOT_PATH, 6346, "2026-11-30T01:00:00+00:00")
     dashboard.record_member_count(dashboard.SNAPSHOT_PATH, 6371, "2026-12-16T01:00:00+00:00")
 
     at = run_page("views/03_Insights.py")
 
-    assert "6,371 members on Dec 16, 2026, up 25 since Dec 01, 2026." in page_text(at)
+    assert "6,371 members in December 2026, up 25 from November 2026." in page_text(at)
+    assert "**Meetup members by month**" in page_text(at)
 
 
 def test_insights_explains_membership_before_any_is_recorded(two_years):
     at = run_page("views/03_Insights.py")
 
-    assert "Member counts are recorded once a day from the next data refresh" in page_text(at)
+    assert "monthly growth appears here once two months are recorded" in page_text(at)
