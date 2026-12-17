@@ -162,7 +162,7 @@ def speaker_appearances(df, speaker_aliases: Mapping[str, tuple[str, str]] | Non
 def build_speaker_leaderboard(df, speaker_aliases: Mapping[str, tuple[str, str]] | None = None):
     expanded = speaker_appearances(df, speaker_aliases)
     if expanded.empty:
-        return pd.DataFrame(columns=["Speaker", "Sessions", "Avg Attendance", "Last Session"])
+        return pd.DataFrame(columns=["Speaker", "Sessions", "Avg RSVPs", "Last Session"])
     grouped = expanded.groupby("Speaker Key", as_index=False).agg(
         Speaker=("Canonical Speaker", "first"),
         Sessions=("Event Title", "count"),
@@ -176,9 +176,9 @@ def build_speaker_leaderboard(df, speaker_aliases: Mapping[str, tuple[str, str]]
         ascending=[False, False, False, True],
     ).reset_index(drop=True)
 
-    grouped["Avg Attendance"] = grouped["Avg_Attendance"].round().astype(int)
+    grouped["Avg RSVPs"] = grouped["Avg_Attendance"].round().astype(int)
     grouped["Last Session"] = grouped["Last_Session"].dt.strftime("%b %d, %Y").fillna("-")
-    return grouped[["Speaker", "Sessions", "Avg Attendance", "Last Session"]]
+    return grouped[["Speaker", "Sessions", "Avg RSVPs", "Last Session"]]
 
 
 def compute_pulse(member_count, df_up, df_past):

@@ -41,7 +41,7 @@ SERIES: tuple[Series, ...] = (
     Series(
         "deb-learning-sessions",
         "DEB Learning Sessions",
-        "Numbered learning sessions run under the DEB banner.",
+        "Numbered learning sessions from Data Engineering Bulacan (DEB).",
         re.compile(r"\bDEB Learning Session", re.IGNORECASE),
     ),
     Series(
