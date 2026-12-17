@@ -61,7 +61,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 from streamlit.errors import StreamlitSecretNotFoundError
 
-from . import insights
+from . import insights, member_estimates
 from .bookings import (
     DEFAULT_EVENT_DURATION_MINUTES,
     DEP_EVENT_TZ,
@@ -2628,6 +2628,9 @@ def render_insights_page(
         render_responsive_table(ratings)
 
 
+MEMBER_BAR_LABEL_LIMIT = 13
+
+
 def render_member_growth(member_history, plotly_template) -> None:
     st.markdown("**Meetup members by month**")
     monthly = insights.monthly_members(member_history)
@@ -2643,27 +2646,41 @@ def render_member_growth(member_history, plotly_template) -> None:
         return
     growth = growth.assign(
         label=growth["month"].dt.strftime("%b %Y"),
-        direction=growth["change"].map(lambda c: "Lost" if c < 0 else "Gained"),
+        direction=[
+            "Estimated" if estimated else ("Lost" if change < 0 else "Gained")
+            for change, estimated in zip(growth["change"], growth["estimated"], strict=True)
+        ],
         change=growth["change"].astype(int),
+        kind=growth["estimated"].map({True: "estimated", False: "recorded"}),
     )
+    # Value labels stay readable for about a year of bars; beyond that, hover.
+    show_values = len(growth) <= MEMBER_BAR_LABEL_LIMIT
     fig = px.bar(
         growth,
         x="label",
         y="change",
-        text="change",
+        text="change" if show_values else None,
         color="direction",
-        color_discrete_map={"Gained": "#0638a8", "Lost": "#ce1427"},
-        custom_data=["member_count"],
+        color_discrete_map={"Gained": "#0638a8", "Lost": "#ce1427", "Estimated": "#9db4e3"},
+        custom_data=["member_count", "kind"],
         labels={"label": "", "change": "Members gained"},
     )
     fig.update_traces(
-        texttemplate="%{text:+,}",
-        textposition="outside",
+        texttemplate="%{text:+,}" if show_values else None,
+        textposition="outside" if show_values else "none",
         cliponaxis=False,
-        hovertemplate="%{x}: %{y:+,} members<br>%{customdata[0]:,} in total<extra></extra>",
+        hovertemplate=(
+            "%{x}: %{y:+,} members (%{customdata[1]})"
+            "<br>%{customdata[0]:,} in total<extra></extra>"
+        ),
     )
     fig.update_layout(showlegend=False, xaxis_type="category")
     st.plotly_chart(_style_chart(fig, plotly_template, height=260), width="stretch")
+    if growth["estimated"].any():
+        st.caption(
+            "Light bars are estimated from when current members joined, so members "
+            "who later left are not counted. Dark bars are recorded counts."
+        )
 
 
 def render_speaker_directory(df_past, speaker_aliases) -> None:
@@ -3309,7 +3326,9 @@ def main():
             feedback_df,
             speaker_aliases,
             plotly_template,
-            member_history=load_member_history(SNAPSHOT_PATH),
+            member_history=member_estimates.with_estimates(
+                load_member_history(SNAPSHOT_PATH), member_estimates.load_estimates()
+            ),
         )
         render_speaker_directory(df_past, speaker_aliases)
 
