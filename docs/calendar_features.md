@@ -27,6 +27,7 @@ The app uses a fixed light Streamlit theme so the interface stays readable on de
   - Popup booking form for speaker slots on available calendar dates
   - Speakers sign in with Google to request a slot; the request uses their Google email, and each account may have up to 3 requests waiting for review
   - Signed-in moderators can book for a speaker by entering the speaker's email
+  - Moderators are emailed about each new request; speakers get a confirmation and an email when the status changes (Gmail SMTP or Mailjet, see the README)
   - Form entries are preserved on invalid submission, and typed emails are validated before save
 - **Moderator booking management**:
   - The Admin page is available when Google sign-in with `MODERATOR_EMAILS`, or `ADMIN_PASSWORD`, is configured

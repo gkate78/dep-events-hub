@@ -9,6 +9,12 @@ services:
       MEETUP_TOKEN: ${MEETUP_TOKEN:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       MODERATOR_EMAILS: ${MODERATOR_EMAILS:-}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAILJET_API_KEY: ${MAILJET_API_KEY:-}
+      MAILJET_SECRET_KEY: ${MAILJET_SECRET_KEY:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      APP_URL: ${APP_URL:-}
       FEEDBACK_DATA_PATH: /app/data/feedback.db
       SPEAKER_OVERRIDES_PATH: /app/data/speaker_overrides.db
       EVENT_BOOKINGS_PATH: /app/data/event_bookings.db

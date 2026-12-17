@@ -236,3 +236,40 @@ def test_other_requests_do_not_count_towards_the_limit(visitor, key, status, day
     at = run_page(PAGE, {"book": day})
 
     assert any(button.label == "Submit booking request" for button in at.button)
+
+
+# --- Booking emails ---
+
+
+@pytest.fixture
+def sent_emails(monkeypatch):
+    sent = []
+    monkeypatch.setattr(dashboard, "send_booking_emails", lambda emails: sent.extend(emails))
+    monkeypatch.setattr(dashboard, "MODERATOR_EMAILS", frozenset({"mod@example.test"}))
+    monkeypatch.setattr(dashboard, "APP_URL", "https://hub.example.test")
+    return sent
+
+
+def test_a_new_booking_emails_moderators_and_the_speaker(visitor, sent_emails):
+    day, state = visitor
+    state["booker"] = SPEAKER
+    at = run_page(PAGE, {"book": day})
+    at.text_input(key=f"{form_key(day)}_title").input("Test Talk")
+
+    click(at, "Submit booking request")
+
+    assert [email.to for email in sent_emails] == [("mod@example.test",), (SPEAKER["email"],)]
+    assert "https://hub.example.test/Admin" in sent_emails[0].body
+    assert sent_emails[0].reply_to == SPEAKER["email"]
+
+
+def test_a_rejected_booking_sends_no_email(booking_date, sent_emails):
+    at = run_page(PAGE, {"book": booking_date})
+    key = form_key(booking_date)
+    at.text_input(key=f"{key}_speaker").input("Test Speaker")
+    at.text_input(key=f"{key}_email").input("not-an-email")
+    at.text_input(key=f"{key}_title").input("Test Talk")
+
+    click(at, "Submit booking request")
+
+    assert sent_emails == []

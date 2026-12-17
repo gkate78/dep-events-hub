@@ -6,6 +6,7 @@ import os
 import random
 import re
 import sqlite3
+import threading
 import time as time_module
 from datetime import UTC, date, datetime
 from datetime import time as dt_time
@@ -61,7 +62,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 from streamlit.errors import StreamlitSecretNotFoundError
 
-from . import insights, member_estimates
+from . import insights, member_estimates, notifications
 from .bookings import (
     DEFAULT_EVENT_DURATION_MINUTES,
     DEP_EVENT_TZ,
@@ -448,6 +449,49 @@ if not _moderator_emails_raw:
     except (StreamlitSecretNotFoundError, KeyError):
         _moderator_emails_raw = ""
 MODERATOR_EMAILS = parse_moderator_emails(_moderator_emails_raw)
+
+
+def _setting(name: str) -> str:
+    """A setting from the environment, else from Streamlit secrets, else ""."""
+    value = os.getenv(name, "").strip()
+    if value:
+        return value
+    try:
+        return str(st.secrets.get(name, "") or "").strip()
+    except StreamlitSecretNotFoundError:
+        return ""
+
+
+EMAIL_SETTINGS = notifications.load_email_settings(_setting)
+# Public address of the site, used for links in emails. When empty, the address
+# the moderator or speaker is using is taken from the browser request.
+APP_URL = _setting("APP_URL").rstrip("/")
+
+
+def _site_url() -> str:
+    if APP_URL:
+        return APP_URL
+    try:
+        parts = urlparse(str(st.context.url or ""))
+    except Exception:
+        return ""
+    if parts.scheme in {"http", "https"} and parts.netloc:
+        return f"{parts.scheme}://{parts.netloc}"
+    return ""
+
+
+def send_booking_emails(emails: list[notifications.Email | None]) -> None:
+    """Send in the background so a slow mail server doesn't hold up the page."""
+    emails = [email for email in emails if email is not None]
+    if not emails or not EMAIL_SETTINGS.enabled:
+        return
+    threading.Thread(
+        target=notifications.send_emails,
+        args=(EMAIL_SETTINGS, emails),
+        name="booking-emails",
+        daemon=True,
+    ).start()
+
 
 # -------------------
 # GraphQL Queries
@@ -1181,21 +1225,25 @@ def render_booking_request_form(events_df, default_date=None, form_key="booking_
                 if event_row is not None:
                     st.error(format_event_conflict_message(event_row))
                 else:
-                    save_event_booking(
-                        EVENT_BOOKINGS_PATH,
-                        {
-                            "requested_datetime": requested_dt.isoformat(),
-                            "duration_minutes": int(duration_minutes),
-                            "speaker_name": speaker_name.strip(),
-                            "email": email.strip(),
-                            "talk_title": talk_title.strip(),
-                            "talk_summary": str(talk_summary).strip(),
-                            "preferred_format": preferred_format,
-                            "availability_notes": str(availability_notes).strip(),
-                            "status": "Requested",
-                            "submitted_at": datetime.now(UTC).isoformat(),
-                            "requester_key": "" if on_behalf or not booker else booker["key"],
-                        },
+                    record = {
+                        "requested_datetime": requested_dt.isoformat(),
+                        "duration_minutes": int(duration_minutes),
+                        "speaker_name": speaker_name.strip(),
+                        "email": email.strip(),
+                        "talk_title": talk_title.strip(),
+                        "talk_summary": str(talk_summary).strip(),
+                        "preferred_format": preferred_format,
+                        "availability_notes": str(availability_notes).strip(),
+                        "status": "Requested",
+                        "submitted_at": datetime.now(UTC).isoformat(),
+                        "requester_key": "" if on_behalf or not booker else booker["key"],
+                    }
+                    save_event_booking(EVENT_BOOKINGS_PATH, record)
+                    site = _site_url()
+                    send_booking_emails(
+                        notifications.new_booking_emails(
+                            record, MODERATOR_EMAILS, f"{site}/Admin" if site else ""
+                        )
                     )
                     _clear_booking_modal()
                     st.session_state["booking_request_saved"] = True
@@ -2195,12 +2243,39 @@ def render_booking_section(events_df):
     _render_booking_modal(events_df, default_date=modal_date)
 
 
+def _status_change_emails(before, after) -> list[notifications.Email | None]:
+    """One email per request whose status the moderator just changed."""
+    emails: list[notifications.Email | None] = []
+    for index in after.index:
+        if index not in before.index:
+            continue
+        old = str(before.loc[index, "status"]).strip().casefold()
+        new = str(after.loc[index, "status"]).strip()
+        if new.casefold() != old:
+            emails.append(notifications.booking_status_email(after.loc[index].to_dict(), new))
+    return emails
+
+
+def _booking_email_caption() -> str:
+    if not EMAIL_SETTINGS.enabled:
+        return (
+            "Booking emails are off. Set SMTP_USERNAME and SMTP_PASSWORD (Gmail app password) "
+            "or MAILJET_API_KEY and MAILJET_SECRET_KEY to turn them on."
+        )
+    sender = "Mailjet" if EMAIL_SETTINGS.provider == "mailjet" else "SMTP"
+    return (
+        f"Booking emails are on ({sender}). Moderators are emailed about new requests, and "
+        "speakers get a confirmation and an email when their request's status changes."
+    )
+
+
 def render_admin_booking_page(bookings_df):
     st.subheader("Moderator dashboard")
     st.markdown(
         "Use this page to review speaker booking requests and update request status. "
         "Changes are saved back to the booking storage file."
     )
+    st.caption(_booking_email_caption())
 
     if bookings_df is None or bookings_df.empty:
         st.info("No booking requests have been submitted yet.")
@@ -2277,6 +2352,7 @@ def render_admin_booking_page(bookings_df):
     if submit:
         if changed:
             save_event_bookings(EVENT_BOOKINGS_PATH, all_bookings)
+            send_booking_emails(_status_change_emails(bookings_df, all_bookings))
             st.success("Booking request status updates saved.")
             safe_rerun()
         else:
