@@ -71,6 +71,7 @@ from .bookings import (
     format_booking_conflict_message,
     format_event_conflict_message,
     load_event_bookings,
+    pending_request_count,
     save_event_booking,
     save_event_bookings,
     update_event_booking_status,
@@ -246,6 +247,26 @@ def current_rater_key() -> str | None:
     return rater_key(st.user.to_dict())
 
 
+# Each Google account may have this many booking requests waiting for review.
+MAX_PENDING_BOOKINGS = 3
+
+
+def current_booker() -> dict[str, str] | None:
+    """The signed-in Google account requesting a speaker slot, or None.
+
+    Needs a stable account key (for the request limit) and an email address
+    (for organizers to reply), so both must come from the sign-in.
+    """
+    if not _oidc_configured():
+        return None
+    info = st.user.to_dict()
+    key = rater_key(info)
+    email = str(info.get("email") or "").strip()
+    if not key or not email:
+        return None
+    return {"key": key, "email": email, "name": str(info.get("name") or "").strip()}
+
+
 # Streamlit's st.login() always returns people to the home page ("/"), with no
 # setting to change it. To send them back to the page where they pressed
 # "Sign in", that page leaves a short-lived cookie naming itself (only the page
@@ -255,6 +276,7 @@ SIGN_IN_RETURN_SECONDS = 600
 SIGN_IN_RETURN_PAGES = {
     "events": "views/01_Meetup_Events.py",
     "feedback": "views/06_Feedback.py",
+    "calendar": "views/07_Booking_Calendar.py",
     "admin": "views/08_Admin.py",
 }
 _SIGN_IN_RETURNED_KEY = "dep_sign_in_returned"
@@ -1015,8 +1037,49 @@ def _booking_requests_tooltip(bookings):
     return html.escape(" • ".join(lines))
 
 
+def _render_booking_sign_in(form_key: str) -> None:
+    """Shown instead of the booking form to visitors who are not signed in."""
+    if not _oidc_configured():
+        st.info(
+            "Requesting a speaker slot needs Google sign-in, which is not set up on this "
+            "site yet. Please contact an organizer to request a slot."
+        )
+        return
+    if st.user.to_dict().get("is_logged_in"):
+        st.warning(
+            "Your Google sign-in did not share an email address, so a booking request "
+            "can't be saved. Please contact an organizer instead."
+        )
+        _render_google_sign_out(f"{form_key}_sign_out")
+        return
+    st.caption(
+        "Sign in with Google to request a speaker slot. Organizers will reply to your "
+        "Google email address."
+    )
+    remember_sign_in_page()
+    if st.button("Sign in with Google to book", key=f"{form_key}_sign_in"):
+        st.login()
+
+
 def render_booking_request_form(events_df, default_date=None, form_key="booking_request_form"):
+    # Moderators may book for a speaker (any email, no limit); everyone else signs
+    # in with Google, books under their own email and has a pending-request limit.
+    on_behalf = is_moderator_authenticated()
+    booker = current_booker()
+    if not on_behalf and booker is None:
+        _render_booking_sign_in(form_key)
+        return
+
     bookings = load_event_bookings(EVENT_BOOKINGS_PATH)
+    if not on_behalf and booker is not None:
+        _render_google_sign_out(f"{form_key}_sign_out")
+        pending = pending_request_count(bookings, booker["key"])
+        if pending >= MAX_PENDING_BOOKINGS:
+            st.info(
+                f"You have {pending} booking requests waiting for review, the most allowed "
+                "at once. You can request another slot after organizers respond."
+            )
+            return
     default_day = default_date or date.today()
     if isinstance(default_day, str):
         default_day = pd.to_datetime(default_date).date()
@@ -1039,6 +1102,9 @@ def render_booking_request_form(events_df, default_date=None, form_key="booking_
         ]:
             st.session_state.pop(field, None)
         st.session_state.pop(reset_flag, None)
+
+    if booker is not None and not on_behalf:
+        st.session_state.setdefault(f"{form_key}_speaker", booker["name"])
 
     with st.form(form_key):
         if success_message:
@@ -1065,10 +1131,19 @@ def render_booking_request_form(events_df, default_date=None, form_key="booking_
             key=f"{form_key}_duration",
         )
         speaker_name = st.text_input("Speaker name", key=f"{form_key}_speaker")
-        email = st.text_input(
-            "Email (private — used for organizer contact only)",
-            key=f"{form_key}_email",
-        )
+        if on_behalf:
+            email = st.text_input(
+                "Speaker email (private — used for organizer contact only)",
+                key=f"{form_key}_email",
+            )
+        else:
+            email = booker["email"] if booker else ""
+            st.text_input(
+                "Email (from your Google account; private, used for organizer contact only)",
+                value=email,
+                disabled=True,
+                key=f"{form_key}_google_email",
+            )
         talk_title = st.text_input("Talk title", key=f"{form_key}_title")
         talk_summary = st.text_area("Talk summary (optional)", key=f"{form_key}_summary")
         preferred_format = st.selectbox(
@@ -1119,6 +1194,7 @@ def render_booking_request_form(events_df, default_date=None, form_key="booking_
                             "availability_notes": str(availability_notes).strip(),
                             "status": "Requested",
                             "submitted_at": datetime.now(UTC).isoformat(),
+                            "requester_key": "" if on_behalf or not booker else booker["key"],
                         },
                     )
                     _clear_booking_modal()
@@ -1875,11 +1951,15 @@ def get_dashboard_data(urlname):
         }
 
 
-def _render_feedback_sign_out():
+def _render_google_sign_out(key: str) -> None:
     email = st.user.to_dict().get("email")
     st.caption(f"Signed in as {email}." if email else "Signed in with Google.")
-    if st.button("Sign out", key="feedback_sign_out"):
+    if st.button("Sign out", key=key):
         st.logout()
+
+
+def _render_feedback_sign_out():
+    _render_google_sign_out("feedback_sign_out")
 
 
 def render_feedback_submission(feedback_df, df_up, df_past):

@@ -34,7 +34,11 @@ BOOKING_COLUMNS = [
     "submitted_at",
     "updated_by",
     "updated_at",
+    "requester_key",
 ]
+
+# Statuses still waiting on a moderator, which count towards a person's limit.
+PENDING_BOOKING_STATUSES = frozenset({"requested", "tentative"})
 
 DEFAULT_BOOKING_DURATION = 60
 DEFAULT_EVENT_DURATION_MINUTES = int(os.getenv("DEP_EVENT_DURATION_MINUTES", "120"))
@@ -81,7 +85,8 @@ def _ensure_sqlite_schema(path: str) -> None:
                 status TEXT,
                 submitted_at TEXT,
                 updated_by TEXT,
-                updated_at TEXT
+                updated_at TEXT,
+                requester_key TEXT
             )
             """)
         conn.commit()
@@ -98,6 +103,7 @@ def _normalize_booking_frame(bookings: pd.DataFrame) -> pd.DataFrame:
     for col in ("requested_datetime", "submitted_at", "updated_at"):
         out[col] = out[col].apply(_format_utc_storage)
     out["updated_by"] = out["updated_by"].fillna("").astype(str)
+    out["requester_key"] = out["requester_key"].fillna("").astype(str)
     out["duration_minutes"] = pd.to_numeric(out["duration_minutes"], errors="coerce").fillna(
         DEFAULT_BOOKING_DURATION
     )
@@ -265,6 +271,27 @@ def save_event_booking(path: str, record: dict[str, Any]) -> None:
     row["submitted_at"] = _format_utc_storage(row.get("submitted_at") or datetime.now(UTC))
     bookings = pd.concat([bookings, pd.DataFrame([row])], ignore_index=True)
     save_event_bookings(path, bookings)
+
+
+def pending_request_count(
+    bookings: pd.DataFrame, requester_key: str, now: datetime | None = None
+) -> int:
+    """Count one person's requests that are still pending and not yet past."""
+    if bookings is None or bookings.empty or not requester_key:
+        return 0
+    if "requester_key" not in bookings.columns:
+        return 0
+    now_utc = _coerce_timestamp(now or datetime.now(UTC))
+    count = 0
+    for _, row in bookings.iterrows():
+        if str(row.get("requester_key") or "").strip() != requester_key:
+            continue
+        if str(row.get("status") or "").strip().casefold() not in PENDING_BOOKING_STATUSES:
+            continue
+        start = _coerce_timestamp(row.get("requested_datetime"))
+        if pd.isna(start) or start >= now_utc:
+            count += 1
+    return count
 
 
 def booking_conflict_mask(
