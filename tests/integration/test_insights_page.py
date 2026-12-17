@@ -47,7 +47,11 @@ def test_insights_page_answers_its_questions(two_years, page):
         assert question in headers
     text = page_text(at)
     assert "Community Pulse Score" not in text
-    assert "DataMasters attendance is down 50% (median 21, was 42)." in text
+    assert "DataMasters RSVPs are down 50% (median 21, was 42)." in text
+    # Meetup's counts are RSVPs, and the page says so.
+    assert "Numbers are Meetup RSVPs" in text
+    assert "attendance" not in text.lower()
+    assert [metric.label for metric in at.metric][:3] == ["Events", "Median RSVPs", "Total RSVPs"]
     assert "No AI Study Group sessions in the last 6 months." in text
     assert "No ratings yet." in "\n".join(info.value for info in at.info)
 

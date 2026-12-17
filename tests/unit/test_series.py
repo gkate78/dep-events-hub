@@ -79,3 +79,9 @@ def test_series_overview_counts_and_picks_next_and_latest():
     assert datamasters["latest"]["Event ID"] == "2"
     assert overview["Talks & Workshops"]["next"] is None
     assert series_overview(pd.DataFrame(), pd.DataFrame()) == []
+
+
+def test_deb_series_spells_out_data_engineering_bulacan():
+    from meetup_dashboard.series import BY_SLUG
+
+    assert "Data Engineering Bulacan" in BY_SLUG["deb-learning-sessions"].blurb

@@ -19,6 +19,9 @@ def test_upcoming_tab_lists_events_in_a_later_year(offline_dashboard):
     assert any("Next Year Meetup" in md.value for md in upcoming_tab.markdown)
     assert any("Recent Meetup" in md.value for md in past_tab.markdown)
     assert not any("No upcoming events found" in info.value for info in at.info)
+    # Meetup's attendee count is the RSVP count, so the table says RSVPs.
+    assert any("<th>RSVPs</th>" in md.value for md in past_tab.markdown)
+    assert not any("No. of Attendees" in md.value for md in at.markdown)
     # The compact table toggle shows only here, the one page it changes.
     assert "Compact mobile view" in [toggle.label for toggle in at.toggle]
 
