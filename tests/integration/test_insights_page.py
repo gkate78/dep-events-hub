@@ -108,3 +108,23 @@ def test_insights_explains_membership_before_any_is_recorded(two_years):
     at = run_page("views/03_Insights.py")
 
     assert "monthly growth appears here once two months are recorded" in page_text(at)
+
+
+def test_speaker_directory_ranks_recent_speakers(two_years):
+    at = run_page("views/03_Insights.py")
+
+    text = page_text(at)
+    assert "Top speakers, last 12 months" in text
+    # Ben spoke 600 days ago, so only Ana makes the recent cards...
+    cards = [md.value for md in at.markdown if 'class="leader-card"' in md.value]
+    assert len(cards) == 1 and "Ana Cruz" in cards[0]
+    # ...and the dropdown lists the latest talk first.
+    assert at.selectbox(key="speaker_event_selector").options == ["Ana Cruz", "Ben Reyes"]
+
+
+def test_speaker_cards_follow_the_period_picker(two_years):
+    at = run_page("views/03_Insights.py")
+
+    at.segmented_control(key="insights_window").set_value("Last 6 months").run()
+
+    assert "Top speakers, last 6 months" in page_text(at)

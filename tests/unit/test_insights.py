@@ -208,3 +208,53 @@ def test_a_series_returning_after_a_break_is_not_called_new():
         "Open Track",
         "Back after a break: 1 event in the last 6 months, none in the 6 months before.",
     )
+
+
+# --- Recent rankings ---
+
+
+def test_recent_speakers_ignore_talks_before_the_window(window):
+    df = _events(
+        [
+            ("Old 1", "2024-01-10T19:00:00+08:00", 200, "Old Hand"),
+            ("Old 2", "2024-02-10T19:00:00+08:00", 200, "Old Hand"),
+            ("Old 3", "2024-03-10T19:00:00+08:00", 200, "Old Hand"),
+            ("New 1", "2026-03-10T19:00:00+08:00", 30, "Ana Cruz"),
+            ("New 2", "2026-09-10T19:00:00+08:00", 50, "Ana Cruz & Ben Reyes"),
+            ("New 3", "2026-11-10T19:00:00+08:00", 60, "Cara Lim"),
+        ]
+    )
+
+    board = ins.recent_speakers(speaker_appearances(df), window)
+
+    assert board.to_dict("records") == [
+        {"Speaker": "Ana Cruz", "Talks": 2, "Avg RSVPs": 40, "Last talk": "Sep 10, 2026"},
+        {"Speaker": "Cara Lim", "Talks": 1, "Avg RSVPs": 60, "Last talk": "Nov 10, 2026"},
+        {"Speaker": "Ben Reyes", "Talks": 1, "Avg RSVPs": 50, "Last talk": "Sep 10, 2026"},
+    ]
+
+
+def _weekly(day, start, periods, title):
+    days = pd.date_range(start, periods=periods, freq=f"W-{day}", tz="Asia/Manila")
+    return [(f"{title} {i}", d.isoformat(), 40, "") for i, d in enumerate(days)]
+
+
+def test_weekday_chart_covers_the_compared_period(window):
+    # Ten old Mondays and ten recent Saturdays: only Saturdays are in the last 24 months.
+    rows = _weekly("MON", "2022-01-03 19:00", 10, "Old talk")
+    rows += _weekly("SAT", "2026-06-06 14:00", 10, "Talk")
+
+    by_weekday, period = ins.weekday_events(ins.prepare_events(_events(rows)), window)
+
+    assert period == "the last 24 months"
+    assert by_weekday["weekday"].tolist() == ["Saturday"]
+
+
+def test_weekday_chart_falls_back_to_all_time_when_recent_events_are_few(window):
+    rows = _weekly("MON", "2022-01-03 19:00", 10, "Old talk")
+    rows += _weekly("SAT", "2026-06-06 14:00", 3, "Talk")
+
+    by_weekday, period = ins.weekday_events(ins.prepare_events(_events(rows)), window)
+
+    assert period == "all time"
+    assert by_weekday["weekday"].tolist() == ["Monday"]

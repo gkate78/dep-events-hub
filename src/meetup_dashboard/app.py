@@ -2802,7 +2802,7 @@ def render_insights_page(
             )
     with right:
         st.markdown("**RSVPs by weekday, against each series' norm**")
-        by_weekday = insights.relative_attendance_by_weekday(events)
+        by_weekday, weekday_period = insights.weekday_events(events, window)
         if by_weekday.empty:
             st.info("Not enough events per weekday yet.")
         else:
@@ -2824,7 +2824,7 @@ def render_insights_page(
             st.plotly_chart(_style_chart(fig, plotly_template, height=300), width="stretch")
         st.caption(
             insights.weekday_takeaway(by_weekday)
-            + f" The dotted line is each series' usual crowd. All time, not just this period;"
+            + f" The dotted line is each series' usual crowd. Covers {weekday_period};"
             f" weekdays with fewer than {insights.MIN_EVENTS_PER_WEEKDAY} events are left out."
         )
 
@@ -2937,23 +2937,36 @@ def render_member_growth(member_history, plotly_template) -> None:
 def render_speaker_directory(df_past, speaker_aliases) -> None:
     st.markdown('<div id="speaker-directory"></div>', unsafe_allow_html=True)
     st.subheader("Speaker directory")
-    speaker_board = build_speaker_leaderboard(df_past, speaker_aliases)
+    # Latest talk first, so people who spoke years ago don't fill the top of the list.
+    speaker_board = build_speaker_leaderboard(df_past, speaker_aliases, latest_first=True)
     if speaker_board.empty:
         st.info("No speaker data available yet.")
         return
-    leader_cols = st.columns(3)
-    for idx, row in enumerate(speaker_board.head(3).to_dict(orient="records")):
-        with leader_cols[idx]:
-            st.markdown(
-                f"""
-                <div class="leader-card">
-                    <div class="leader-rank">Rank #{idx + 1}</div>
-                    <div class="leader-name">{sanitize_title(row["Speaker"])}</div>
-                    <div class="leader-count">{int(row["Sessions"])} sessions | avg RSVPs {int(row["Avg RSVPs"])}</div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
+    choice = st.session_state.get("insights_window") or DEFAULT_INSIGHT_WINDOW
+    window = insights.make_window(
+        INSIGHT_WINDOWS.get(choice, INSIGHT_WINDOWS[DEFAULT_INSIGHT_WINDOW])
+    )
+    recent = insights.recent_speakers(speaker_appearances(df_past, speaker_aliases), window)
+    st.markdown(f"**Top speakers, {window.label()}**")
+    st.caption("Ranked by talks in this period, then by average RSVPs.")
+    if recent.empty:
+        st.info(f"No speakers are listed on events in the {window.label()}.")
+    else:
+        leader_cols = st.columns(3)
+        for idx, row in enumerate(recent.head(3).to_dict(orient="records")):
+            talks = int(row["Talks"])
+            with leader_cols[idx]:
+                st.markdown(
+                    f"""
+                    <div class="leader-card">
+                        <div class="leader-rank">#{idx + 1}</div>
+                        <div class="leader-name">{html.escape(clean_title(row["Speaker"]))}</div>
+                        <div class="leader-count">{talks} talk{"s" if talks != 1 else ""} | avg RSVPs {int(row["Avg RSVPs"])} | last {html.escape(row["Last talk"])}</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+    st.caption("Every speaker, latest talk first.")
     selected_speaker = st.selectbox(
         "Select a speaker",
         options=speaker_board["Speaker"].tolist(),
