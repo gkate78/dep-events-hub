@@ -88,6 +88,22 @@ def test_insights_charts_recorded_membership(two_years):
     assert "**Meetup members by month**" in page_text(at)
 
 
+def test_insights_shows_estimated_months_before_recorded_ones(two_years):
+    from meetup_dashboard import app as dashboard
+    from meetup_dashboard import member_estimates
+
+    with open(member_estimates.ESTIMATES_PATH, "w", encoding="utf-8") as f:
+        f.write("day,member_count\n2026-09-30,6134\n2026-10-31,6180\n2026-11-30,6337\n")
+    dashboard.record_member_count(dashboard.SNAPSHOT_PATH, 6371, "2026-12-16T01:00:00+00:00")
+
+    at = run_page("views/03_Insights.py")
+
+    text = page_text(at)
+    assert "6,371 members in December 2026, up 34 from November 2026." in text
+    assert "Up 237 since September 2026." in text
+    assert "Light bars are estimated from when current members joined" in text
+
+
 def test_insights_explains_membership_before_any_is_recorded(two_years):
     at = run_page("views/03_Insights.py")
 
