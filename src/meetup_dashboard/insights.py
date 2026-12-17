@@ -1,8 +1,10 @@
 """Calculations behind the Insights page. Pure pandas, no Streamlit.
 
 Every comparison is between two windows of equal length: the most recent
-``months`` before ``now`` and the ``months`` before that. Attendance is
-summarised with medians so a few very large events do not dominate.
+``months`` before ``now`` and the ``months`` before that. Each event's
+"attendance" is its Meetup RSVP count (people who said yes), not a check-in
+count, and is summarised with medians so a few very large events do not
+dominate. User-facing text calls it RSVPs.
 """
 
 from __future__ import annotations
@@ -152,8 +154,8 @@ def series_scorecard(events: pd.DataFrame, window: Window) -> pd.DataFrame:
                 "slug": series.slug,
                 "Events (recent)": len(r),
                 "Events (before)": len(p),
-                "Median attendance (recent)": median_recent,
-                "Median attendance (before)": median_prior,
+                "Median RSVPs (recent)": median_recent,
+                "Median RSVPs (before)": median_prior,
                 "Change": change,
                 "Last held": last_held,
                 "Status": series_status(len(r), len(p), change, last_held, window),
@@ -206,8 +208,8 @@ def speaker_pipeline(appearances: pd.DataFrame) -> pd.DataFrame:
 
 
 def invite_back(appearances: pd.DataFrame, window: Window, n: int = 6) -> pd.DataFrame:
-    """Past speakers who have not spoken in the recent window, best-attended first."""
-    columns = ["Speaker", "Talks", "Best attendance", "Last spoke"]
+    """Past speakers who have not spoken in the recent window, most RSVPs first."""
+    columns = ["Speaker", "Talks", "Most RSVPs", "Last spoke"]
     if appearances is None or appearances.empty:
         return pd.DataFrame(columns=columns)
     part = appearances.copy()
@@ -222,7 +224,7 @@ def invite_back(appearances: pd.DataFrame, window: Window, n: int = 6) -> pd.Dat
     cutoff = window.recent_start.tz_convert("UTC")
     grouped = grouped[grouped["last"] <= cutoff]
     grouped = grouped.sort_values(["best", "Talks"], ascending=False).head(n)
-    grouped["Best attendance"] = grouped["best"].fillna(0).astype(int)
+    grouped["Most RSVPs"] = grouped["best"].fillna(0).astype(int)
     grouped["Last spoke"] = grouped["last"].dt.tz_convert(EVENT_TZ).dt.strftime("%b %Y")
     return grouped[columns].reset_index(drop=True)
 
@@ -290,7 +292,7 @@ def trend_takeaway(periods: dict[str, dict[str, Any]], window: Window) -> str:
     if change is not None:
         direction = "up" if change > 0 else "down"
         text += (
-            f" Median attendance is {_fmt(recent['median_attendance'])}, "
+            f" The median event had {_fmt(recent['median_attendance'])} RSVPs, "
             f"{direction} {_pct(change)} from {_fmt(prior['median_attendance'])}."
         )
     return text
@@ -305,9 +307,9 @@ def series_takeaway(scorecard: pd.DataFrame) -> str:
         row = moving.loc[moving["Change"].abs().idxmax()]
         direction = "up" if row["Change"] > 0 else "down"
         parts.append(
-            f"{row['Series']} attendance is {direction} {_pct(row['Change'])} "
-            f"(median {_fmt(row['Median attendance (recent)'])}, "
-            f"was {_fmt(row['Median attendance (before)'])})."
+            f"{row['Series']} RSVPs are {direction} {_pct(row['Change'])} "
+            f"(median {_fmt(row['Median RSVPs (recent)'])}, "
+            f"was {_fmt(row['Median RSVPs (before)'])})."
         )
     dormant = scorecard[scorecard["Status"] == "Dormant"]["Series"].tolist()
     if dormant:
@@ -319,15 +321,15 @@ def series_takeaway(scorecard: pd.DataFrame) -> str:
 def crowd_takeaway(events: pd.DataFrame, window: Window) -> str:
     recent = _recent(events, window).dropna(subset=["attendance"])
     if recent.empty:
-        return f"No attendance figures for the {window.label()}."
+        return f"No RSVP figures for the {window.label()}."
     overall = float(recent["attendance"].median())
     by_series = recent.groupby("series")["attendance"].agg(["size", "median"])
     by_series = by_series[by_series["size"] >= 3]
     if by_series.empty:
-        return f"Median attendance in the {window.label()} is {_fmt(overall)}."
+        return f"The median event in the {window.label()} had {_fmt(overall)} RSVPs."
     best = by_series["median"].idxmax()
     return (
-        f"{best} draw the biggest crowds: median {_fmt(by_series.loc[best, 'median'])}, "
+        f"{best} get the most RSVPs: median {_fmt(by_series.loc[best, 'median'])}, "
         f"against {_fmt(overall)} across all events in the {window.label()}."
     )
 
@@ -344,7 +346,7 @@ def weekday_takeaway(by_weekday: pd.DataFrame) -> str:
         return text + " Compared within each series, no weekday stands out."
     row = solid.loc[solid["gap"].idxmax()]
     return text + (
-        f" {row['weekday']} events draw {row['relative']:.1f}× their series' typical crowd "
+        f" {row['weekday']} events get {row['relative']:.1f}× their series' typical RSVPs "
         f"({int(row['events'])} events), compared within each series."
     )
 

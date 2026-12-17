@@ -79,10 +79,10 @@ def test_takeaways_read_as_sentences(events, window):
 
     assert ins.trend_takeaway(periods, window) == (
         "4 events in the last 12 months, against 4 in the 12 months before. "
-        "Median attendance is 21.5, down 48% from 41."
+        "The median event had 21.5 RSVPs, down 48% from 41."
     )
     assert ins.series_takeaway(card) == (
-        "DataMasters attendance is down 50% (median 21, was 42). "
+        "DataMasters RSVPs are down 50% (median 21, was 42). "
         "No AI Study Group sessions in the last 6 months."
     )
 

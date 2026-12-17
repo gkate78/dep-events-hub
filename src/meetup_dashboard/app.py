@@ -754,6 +754,11 @@ def apply_missing_speaker_overrides(df, overrides):
     return out, int(fill_mask.sum())
 
 
+# Data columns keep their stored names (snapshots use them); tables show these.
+# Meetup's "No. of Attendees" is the RSVP "yes" count, not who checked in.
+DISPLAY_COLUMN_NAMES = {"No. of Attendees": "RSVPs"}
+
+
 def render_responsive_table(df, allow_html_columns=None):
     allow_html_columns = set(allow_html_columns or [])
     safe_df = df.drop(columns=["Speakers Raw"], errors="ignore").copy()
@@ -761,6 +766,7 @@ def render_responsive_table(df, allow_html_columns=None):
         if col in allow_html_columns:
             continue
         safe_df[col] = safe_df[col].apply(lambda v: "" if pd.isna(v) else html.escape(str(v)))
+    safe_df = safe_df.rename(columns=DISPLAY_COLUMN_NAMES)
     table_html = safe_df.to_html(index=False, escape=False, classes="dep-table")
     st.markdown(f'<div class="table-wrap">{table_html}</div>', unsafe_allow_html=True)
 
@@ -2377,8 +2383,8 @@ def render_insights_page(
     st.subheader("Insights")
     st.caption(
         "What DEP's events say about the community, each compared with the period before. "
-        "Attendance is Meetup's attendee count per event; medians keep a few very large "
-        "events from skewing the picture."
+        "Numbers are Meetup RSVPs (people who said they would go), not check-ins; "
+        "medians keep a few very large events from skewing the picture."
     )
     choice = st.segmented_control(
         "Compare",
@@ -2405,13 +2411,13 @@ def render_insights_page(
         "Events", recent["events"], delta=recent["events"] - prior["events"], help=before
     )
     tiles[1].metric(
-        "Median attendance",
+        "Median RSVPs",
         insights._fmt(recent["median_attendance"]),
         delta=_change_label(median_change),
         help=before,
     )
     tiles[2].metric(
-        "Total attendance",
+        "Total RSVPs",
         f"{recent['total_attendance']:,}",
         delta=f"{recent['total_attendance'] - prior['total_attendance']:+,}",
         help=before,
@@ -2440,13 +2446,13 @@ def render_insights_page(
         fig.add_vline(x=boundary, line_dash="dot", line_color="#5b6372")
         st.plotly_chart(_style_chart(fig, plotly_template), width="stretch")
     with right:
-        st.markdown("**Median attendance per month**")
+        st.markdown("**Median RSVPs per month**")
         fig = px.line(
             medians,
             x="month",
             y="median_attendance",
             markers=True,
-            labels={"month": "", "median_attendance": "Median attendance"},
+            labels={"month": "", "median_attendance": "Median RSVPs"},
             hover_data={"events": True},
         )
         fig.update_traces(line=dict(color="#0638a8", width=3))
@@ -2465,10 +2471,10 @@ def render_insights_page(
             **{
                 "Last held": scorecard["Last held"].dt.strftime("%b %d, %Y"),
                 # Text with "—" for no data; st.dataframe shows missing numbers as "None".
-                "Median attendance (recent)": scorecard["Median attendance (recent)"].map(
+                "Median RSVPs (recent)": scorecard["Median RSVPs (recent)"].map(
                     lambda v: "—" if pd.isna(v) else insights._fmt(v)
                 ),
-                "Median attendance (before)": scorecard["Median attendance (before)"].map(
+                "Median RSVPs (before)": scorecard["Median RSVPs (before)"].map(
                     lambda v: "—" if pd.isna(v) else insights._fmt(v)
                 ),
                 "Change": scorecard["Change"].map(
@@ -2484,14 +2490,14 @@ def render_insights_page(
             column_config={
                 "Events (recent)": st.column_config.NumberColumn(f"Events ({window.label()})"),
                 "Events (before)": st.column_config.NumberColumn("Events (before)"),
-                "Median attendance (recent)": st.column_config.TextColumn("Median attendance"),
-                "Median attendance (before)": st.column_config.TextColumn("Median (before)"),
+                "Median RSVPs (recent)": st.column_config.TextColumn("Median RSVPs"),
+                "Median RSVPs (before)": st.column_config.TextColumn("Median (before)"),
                 "Change": st.column_config.TextColumn("Change"),
                 "Events": st.column_config.LinkColumn("Events", display_text="View events"),
             },
         )
         st.caption(
-            f"Growing or slowing means median attendance moved by more than "
+            f"Growing or slowing means median RSVPs moved by more than "
             f"{insights.CHANGE_THRESHOLD:.0%} with at least {insights.MIN_EVENTS_TO_COMPARE} "
             f"events in each period. Dormant means no event in "
             f"{insights.DORMANT_AFTER_DAYS // 30} months."
@@ -2500,7 +2506,7 @@ def render_insights_page(
         if not timeline.empty:
             timeline["when"] = timeline["when"].dt.tz_localize(None)
             timeline["attendance"] = timeline["attendance"].fillna(0)
-            st.markdown("**Every event, by series** (dot size is attendance)")
+            st.markdown("**Every event, by series** (dot size is RSVPs)")
             fig = px.scatter(
                 timeline,
                 x="when",
@@ -2511,7 +2517,7 @@ def render_insights_page(
                 color_discrete_map=SERIES_COLORS,
                 category_orders={"series": SERIES_ORDER},
                 hover_name="Event Title",
-                labels={"when": "", "series": "", "attendance": "Attendees"},
+                labels={"when": "", "series": "", "attendance": "RSVPs"},
             )
             fig.add_vline(x=boundary, line_dash="dot", line_color="#5b6372")
             fig.update_layout(showlegend=False)
@@ -2524,10 +2530,10 @@ def render_insights_page(
     _takeaway(insights.crowd_takeaway(events, window))
     left, right = st.columns([3, 2])
     with left:
-        st.markdown(f"**Best-attended events, {window.label()}**")
+        st.markdown(f"**Most RSVPs, {window.label()}**")
         top = insights.top_events(events, window)
         if top.empty:
-            st.info(f"No attendance figures for the {window.label()}.")
+            st.info(f"No RSVP figures for the {window.label()}.")
         else:
             render_responsive_table(
                 pd.DataFrame(
@@ -2538,13 +2544,13 @@ def render_insights_page(
                         ],
                         "Series": top["series"],
                         "Date": top["when"].dt.strftime("%b %d, %Y"),
-                        "Attendees": top["attendance"].astype(int),
+                        "RSVPs": top["attendance"].astype(int),
                     }
                 ),
                 allow_html_columns=["Event"],
             )
     with right:
-        st.markdown("**Attendance by weekday, against each series' norm**")
+        st.markdown("**RSVPs by weekday, against each series' norm**")
         by_weekday = insights.relative_attendance_by_weekday(events)
         if by_weekday.empty:
             st.info("Not enough events per weekday yet.")
@@ -2659,7 +2665,7 @@ def render_speaker_directory(df_past, speaker_aliases) -> None:
                 <div class="leader-card">
                     <div class="leader-rank">Rank #{idx + 1}</div>
                     <div class="leader-name">{sanitize_title(row["Speaker"])}</div>
-                    <div class="leader-count">{int(row["Sessions"])} sessions | avg attendance {int(row["Avg Attendance"])}</div>
+                    <div class="leader-count">{int(row["Sessions"])} sessions | avg RSVPs {int(row["Avg RSVPs"])}</div>
                 </div>
                 """,
                 unsafe_allow_html=True,
