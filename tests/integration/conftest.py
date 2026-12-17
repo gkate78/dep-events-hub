@@ -16,6 +16,7 @@ import requests
 import streamlit as st
 
 from meetup_dashboard import app as dashboard
+from meetup_dashboard import member_estimates
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 
@@ -42,6 +43,8 @@ def offline_dashboard(tmp_path, monkeypatch):
         "SPEAKER_OVERRIDES_PATH": "speaker_overrides.db",
     }.items():
         monkeypatch.setattr(dashboard, setting, str(tmp_path / filename))
+    # Pages start without membership estimates; tests that need them write their own.
+    monkeypatch.setattr(member_estimates, "ESTIMATES_PATH", str(tmp_path / "estimates.csv"))
     st.cache_data.clear()
 
     def write_snapshot(upcoming: list[dict[str, Any]], past: list[dict[str, Any]]) -> None:

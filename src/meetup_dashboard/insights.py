@@ -357,16 +357,23 @@ def monthly_members(history: pd.DataFrame) -> pd.DataFrame:
     ``history`` has ``day`` and ``member_count`` (one row per day). Members
     don't join daily, so the Insights page reads growth month by month. The
     current month's count is the latest so far. ``change`` is against the
-    previous recorded month and is empty for the first one.
+    previous recorded month and is empty for the first one. ``estimated`` is
+    true when the month's count is an estimate rather than a recorded one (see
+    ``member_estimates``); history without that column counts as recorded.
     """
-    columns = ["month", "day", "member_count", "change"]
+    columns = ["month", "day", "member_count", "change", "estimated"]
     if history is None or history.empty:
         return pd.DataFrame(columns=columns)
     part = history.assign(day=pd.to_datetime(history["day"])).dropna(subset=["day"])
+    if "estimated" not in part.columns:
+        part["estimated"] = False
     part = part.sort_values("day")
     part["month"] = part["day"].dt.to_period("M").dt.to_timestamp()
-    monthly = part.groupby("month", as_index=False).last()[["month", "day", "member_count"]]
+    monthly = part.groupby("month", as_index=False).last()[
+        ["month", "day", "member_count", "estimated"]
+    ]
     monthly["member_count"] = monthly["member_count"].astype(int)
+    monthly["estimated"] = monthly["estimated"].astype(bool)
     monthly["change"] = monthly["member_count"].diff()
     return monthly[columns].reset_index(drop=True)
 
