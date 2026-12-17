@@ -10,9 +10,11 @@ export itself has names and member IDs and must not be committed. The
 estimates count current members only: people who left the group are not in the
 export, so earlier months are somewhat low.
 
-Regenerate the totals from a fresh export with:
+Regenerate the totals from a fresh export, from the repo folder on your own
+machine (the package is not installed, so ``src`` goes on the path):
 
-    python -m meetup_dashboard.member_estimates path/to/group_members.csv
+    PYTHONPATH=src .venv/bin/python -m meetup_dashboard.member_estimates \
+        ~/Downloads/group_members.csv
 """
 
 from __future__ import annotations
@@ -85,7 +87,10 @@ def with_estimates(history: pd.DataFrame | None, estimates: pd.DataFrame) -> pd.
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if len(args) != 1:
-        print("Usage: python -m meetup_dashboard.member_estimates GROUP_MEMBERS_EXPORT.csv")
+        print(
+            "Usage: PYTHONPATH=src python -m meetup_dashboard.member_estimates "
+            "GROUP_MEMBERS_EXPORT.csv"
+        )
         return 2
     estimates = estimate_from_export(pd.read_csv(args[0]))
     out = estimates.assign(day=estimates["day"].dt.strftime("%Y-%m-%d"))
