@@ -246,8 +246,68 @@ def current_rater_key() -> str | None:
     return rater_key(st.user.to_dict())
 
 
+# Streamlit's st.login() always returns people to the home page ("/"), with no
+# setting to change it. To send them back to the page where they pressed
+# "Sign in", that page leaves a short-lived cookie naming itself (only the page
+# name, nothing about the user), and the home page follows it once after sign-in.
+SIGN_IN_RETURN_COOKIE = "dep_after_sign_in"
+SIGN_IN_RETURN_SECONDS = 600
+SIGN_IN_RETURN_PAGES = {
+    "events": "views/01_Meetup_Events.py",
+    "feedback": "views/06_Feedback.py",
+    "admin": "views/08_Admin.py",
+}
+_SIGN_IN_RETURNED_KEY = "dep_sign_in_returned"
+
+
+def _sign_in_return_cookie_script(value: str, max_age: int) -> str:
+    return f"""
+<script>
+  try {{
+    const secure = window.parent.location.protocol === "https:" ? "; Secure" : "";
+    window.parent.document.cookie =
+      "{SIGN_IN_RETURN_COOKIE}={value}; Path=/; Max-Age={max_age}; SameSite=Lax" + secure;
+  }} catch (error) {{
+    // Without the cookie, sign-in still works and lands on the home page.
+  }}
+</script>
+"""
+
+
+def _sign_in_return_cookie() -> str | None:
+    try:
+        return st.context.cookies.get(SIGN_IN_RETURN_COOKIE)
+    except Exception:
+        return None
+
+
+def _signed_in() -> bool:
+    return _oidc_configured() and bool(st.user.to_dict().get("is_logged_in"))
+
+
+def remember_sign_in_page() -> None:
+    """Call where a Google sign-in button is shown, so sign-in returns here."""
+    page = st.session_state.get("DEP_PAGE")
+    if page in SIGN_IN_RETURN_PAGES:
+        components.html(_sign_in_return_cookie_script(page, SIGN_IN_RETURN_SECONDS), height=0)
+
+
+def sign_in_return_page() -> str | None:
+    """The page to send a just-signed-in visitor back to, once per session."""
+    if st.session_state.get(_SIGN_IN_RETURNED_KEY) or not _signed_in():
+        return None
+    return SIGN_IN_RETURN_PAGES.get(_sign_in_return_cookie() or "")
+
+
+def forget_sign_in_page() -> None:
+    """Clear the return cookie once a signed-in visitor is off the home page."""
+    if _sign_in_return_cookie() is not None and _signed_in():
+        components.html(_sign_in_return_cookie_script("", 0), height=0)
+
+
 def _render_oidc_moderator_access():
     if not st.user.is_logged_in:
+        remember_sign_in_page()
         if st.button("Sign in with Google", key="admin_oidc_sign_in"):
             st.login()
         return
@@ -1857,6 +1917,7 @@ def render_feedback_submission(feedback_df, df_up, df_past):
                 _render_feedback_sign_out()
                 return
             st.caption("Sign in with Google to rate events. Each person can rate an event once.")
+            remember_sign_in_page()
             if st.button("Sign in with Google to rate", key="feedback_sign_in"):
                 st.login()
             return
@@ -2768,6 +2829,15 @@ def main():
     if __name__ == "__main__" or "DEP_PAGE" not in st.session_state:
         st.session_state["DEP_PAGE"] = "all"
         os.environ["DEP_PAGE"] = "all"
+
+    # Sign-in lands on the home page; send the visitor back where they started.
+    if st.session_state.get("DEP_PAGE") == "home":
+        return_page = sign_in_return_page()
+        if return_page:
+            st.session_state[_SIGN_IN_RETURNED_KEY] = True
+            st.switch_page(return_page)
+    else:
+        forget_sign_in_page()
 
     _, viewport_width = ensure_client_preferences()
     plotly_template = "plotly_white"

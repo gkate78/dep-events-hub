@@ -152,6 +152,14 @@ Use these when a question calls for a specific kind of story.
 
 **Takeaway:** A feature that runs without errors can still do nothing, so check its effect on the live site at the device size it targets. Remember that Streamlit's HTML components run in an iframe, not in the page.
 
+### 12. Sign-in sent people back to the home page
+
+**Problem:** Pressing "Sign in with Google to rate" on the Feedback page worked, but after Google the visitor landed on the home page and had to find Feedback again. Streamlit's `st.login()` always returns to `/` after the OAuth callback, and it has no setting for where to go next.
+
+**What I did:** Just before showing a sign-in button, the Feedback, Admin and Events pages leave a 10-minute cookie with only the page's name (nothing about the user). When a signed-in visitor reaches the home page, the app reads that cookie with `st.context.cookies`, switches to that page once per session, and clears the cookie afterwards. Only page names from a fixed list are accepted, so the cookie can't send anyone to an arbitrary address. The tests run `meetup.py`, as production does, because `st.switch_page` paths are resolved from the main script.
+
+**Takeaway:** When a framework fixes a redirect, keep the "where to next" on the client and pick it up where the framework lands you. Check that page paths resolve the same way in tests as in the real app.
+
 ---
 
 ## Things I'd do differently
