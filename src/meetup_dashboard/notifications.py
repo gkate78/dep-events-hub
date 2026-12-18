@@ -1,4 +1,5 @@
-"""Booking emails: alert moderators to new requests and keep speakers informed.
+"""Request emails: alert moderators to new speaker bookings and sponsor offers, and
+keep speakers and sponsors informed.
 
 Two senders are supported, chosen by settings:
 
@@ -206,6 +207,68 @@ def booking_status_email(booking: Mapping[str, Any], status: str) -> Email | Non
             "— DEP Events Hub"
         ),
     )
+
+
+def _sponsor_event(request: Mapping[str, Any]) -> str:
+    title = _one_line(request.get("event_title"), 200)
+    if not title:
+        return "Any upcoming event"
+    when = str(request.get("event_datetime") or "").strip()
+    return f"{title} ({_display_timestamp(when)} {DEP_EVENT_TZ})" if when else title
+
+
+def _sponsor_details(request: Mapping[str, Any]) -> str:
+    return "\n".join(
+        [
+            f"Organisation: {_one_line(request.get('organisation'))}",
+            f"Contact: {_one_line(request.get('contact_name'))}",
+            f"Email: {_one_line(request.get('email'))}",
+            f"Event: {_sponsor_event(request)}",
+            f"Offering: {_one_line(request.get('offers'), 300) or 'See message'}",
+            f"Message: {str(request.get('message') or '').strip() or 'None'}",
+        ]
+    )
+
+
+def new_sponsor_request_emails(
+    request: Mapping[str, Any], moderators: Iterable[str], admin_url: str = ""
+) -> list[Email]:
+    """An alert for moderators and a confirmation for the sponsor."""
+    emails: list[Email] = []
+    organisation = _one_line(request.get("organisation"), 80)
+    sponsor_email = (_valid_addresses([str(request.get("email") or "")]) or ("",))[0]
+
+    moderator_to = _valid_addresses(sorted(moderators))
+    if moderator_to:
+        review = f"\n\nReview it on the Admin page: {admin_url}" if admin_url else ""
+        emails.append(
+            Email(
+                to=moderator_to,
+                subject=f"New sponsor request: {organisation}",
+                body=(
+                    "An organisation has offered to sponsor a DEP event.\n\n"
+                    f"{_sponsor_details(request)}{review}\n\n"
+                    "Reply to this email to contact the sponsor."
+                ),
+                reply_to=sponsor_email,
+            )
+        )
+
+    if sponsor_email:
+        emails.append(
+            Email(
+                to=(sponsor_email,),
+                subject="We received your offer to sponsor a DEP event",
+                body=(
+                    f"Hi {_one_line(request.get('contact_name')) or 'there'},\n\n"
+                    "Thank you for offering to support Data Engineering Pilipinas. "
+                    "Organizers will review your offer and reply to this email address.\n\n"
+                    f"{_sponsor_details(request)}\n\n"
+                    "— DEP Events Hub"
+                ),
+            )
+        )
+    return emails
 
 
 def _smtp_message(settings: EmailSettings, email: Email) -> EmailMessage:

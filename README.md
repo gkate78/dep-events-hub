@@ -13,6 +13,7 @@ Streamlit analytics app for Data Engineering Pilipinas Meetup data, powered by M
 - Provides a speaker dropdown with event details for each selected facilitator.
 - Includes a community feedback page where attendees signed in with Google rate each past event once.
 - Includes a Booking Calendar page for the full DEP schedule and speaker booking requests, with popup booking form validation and preserved entries on invalid submit.
+- A Sponsor page (`/Sponsor`) where organisations signed in with Google offer to support an upcoming event, or any event: venue, food and drinks, prizes, swag, funding, or speakers and mentors. Moderators review the requests on the Admin page.
 - Uses resilient data loading with retries and snapshot fallback.
 - Preserves raw speaker values for audit, separates co-speakers joined by commas/`and`/`&`, normalizes harmless formatting differences, and excludes missing placeholders (for example: `nan`, `none`, `null`, `-`) from ranking.
 
@@ -111,7 +112,7 @@ The app expects these runtime files to be writable:
 - `SNAPSHOT_PATH` for cached dashboard snapshots when `SNAPSHOT_BACKEND=file`
 - `FEEDBACK_DATA_PATH` for submitted feedback rows (SQLite `.db` required to save ratings; a legacy CSV is read-only)
 - `SPEAKER_OVERRIDES_PATH` for missing-speaker event overrides and reviewed speaker aliases
-- `EVENT_BOOKINGS_PATH` for speaker booking requests
+- `EVENT_BOOKINGS_PATH` for speaker booking requests and, in a separate `sponsor_requests` table, sponsor requests (SQLite only)
 
 SQLite `.db` paths are the current defaults and are created automatically when needed. If you point any of these settings to a CSV file instead, use these CSV-compatible schemas:
 ```csv
@@ -234,6 +235,12 @@ Speaker booking requests:
 - Email addresses typed by moderators are validated before a request is saved.
 - The booking form includes a duration in minutes so organizers can avoid overlap on the same time window.
 - Booking status changes are persisted back to `EVENT_BOOKINGS_PATH`.
+
+Sponsor requests:
+- Sponsors sign in with Google (the same `[auth]` setup as bookings and feedback), pick an upcoming event or "Any upcoming event", and say what they can offer. Requests are stored in the `sponsor_requests` table of the `EVENT_BOOKINGS_PATH` database, so production needs no new mount; backups already copy that file. A CSV bookings store can't hold sponsor requests.
+- Each Google account can have up to 3 requests with status New at once.
+- Everyone in `MODERATOR_EMAILS` gets an alert (replying reaches the sponsor, with a link to the Admin page), and the sponsor gets a confirmation, through the booking email settings below.
+- On the Admin page, moderators set each request to New, Contacted, Accepted or Declined; the change records who made it and when. Status changes don't email the sponsor: organizers reply in person.
 
 Booking emails:
 - When a request is saved, everyone in `MODERATOR_EMAILS` gets an alert with the request

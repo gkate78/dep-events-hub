@@ -35,6 +35,7 @@ NAV_ITEMS: tuple[NavPage | NavGroup, ...] = (
     NavPage("views/07_Booking_Calendar.py", "Booking Calendar"),
     NavPage("views/06_Feedback.py", "Feedback"),
     NavPage("views/03_Insights.py", "Insights"),
+    NavPage("views/09_Sponsor.py", "Sponsor"),
     NavPage("views/08_Admin.py", "Admin"),
 )
 

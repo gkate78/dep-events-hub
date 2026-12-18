@@ -39,7 +39,7 @@ def test_moderator_signs_in_with_password_on_the_admin_page(dashboard_data, monk
     monkeypatch.setattr(dashboard, "ADMIN_PASSWORD", PASSWORD)
 
     at = run_page(PAGE)
-    assert "Sign in as a moderator to manage booking requests." in page_text(at)
+    assert "Sign in as a moderator to manage booking and sponsor requests." in page_text(at)
 
     at.text_input(key="admin_password_input").input(PASSWORD)
     at.button(key="admin_sign_in").click().run()

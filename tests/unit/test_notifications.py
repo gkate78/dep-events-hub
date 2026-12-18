@@ -201,3 +201,54 @@ def test_nothing_is_sent_when_email_is_off(monkeypatch):
     monkeypatch.setattr(notifications.smtplib, "SMTP", None)
 
     assert send_emails(EmailSettings(), [Email(to=("a@example.test",), subject="s", body="b")]) == 0
+
+
+# --- Sponsor requests ---
+
+SPONSOR_REQUEST = {
+    "event_title": "DataMasters Episode 15",
+    "event_datetime": "2027-01-16T11:00:00Z",
+    "organisation": "Acme Data",
+    "contact_name": "Juan Dela Cruz",
+    "email": "juan@example.test",
+    "offers": "Venue; Food and drinks",
+    "message": "We can host up to 60 people.",
+}
+
+
+def test_a_sponsor_request_alerts_moderators_and_confirms_to_the_sponsor():
+    alert, confirmation = notifications.new_sponsor_request_emails(
+        SPONSOR_REQUEST, {"mod@example.test"}, "https://hub.example.test/Admin"
+    )
+
+    assert alert.to == ("mod@example.test",)
+    assert alert.subject == "New sponsor request: Acme Data"
+    assert alert.reply_to == "juan@example.test"
+    assert "Event: DataMasters Episode 15 (2027-01-16 19:00 Asia/Manila)" in alert.body
+    assert "Offering: Venue; Food and drinks" in alert.body
+    assert "https://hub.example.test/Admin" in alert.body
+    assert confirmation.to == ("juan@example.test",)
+    assert confirmation.body.startswith("Hi Juan Dela Cruz,")
+
+
+def test_a_sponsor_request_for_any_event_says_so():
+    request = {**SPONSOR_REQUEST, "event_title": "", "event_datetime": "", "offers": ""}
+
+    alert, _ = notifications.new_sponsor_request_emails(request, {"mod@example.test"})
+
+    assert "Event: Any upcoming event" in alert.body
+    assert "Offering: See message" in alert.body
+
+
+def test_sponsor_text_cannot_add_email_headers():
+    request = {**SPONSOR_REQUEST, "organisation": "Acme\r\nBcc: victim@example.test"}
+
+    alert, _ = notifications.new_sponsor_request_emails(request, {"mod@example.test"})
+
+    assert "\n" not in alert.subject and "\r" not in alert.subject
+
+
+def test_no_moderators_means_only_the_sponsor_is_emailed():
+    emails = notifications.new_sponsor_request_emails(SPONSOR_REQUEST, set())
+
+    assert [email.to for email in emails] == [("juan@example.test",)]

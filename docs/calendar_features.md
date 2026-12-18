@@ -42,7 +42,7 @@ Set these environment variables (or Streamlit secrets):
 - `MEETUP_TOKEN` – Meetup GraphQL token
 - `FEEDBACK_FORM_URL` – Optional external feedback form URL (default empty)
 - `FEEDBACK_DATA_PATH` – Feedback store path on persistent deploy storage (default: `data/feedback.db`; ratings are saved only to SQLite, a legacy CSV is read-only)
-- `EVENT_BOOKINGS_PATH` – Booking request storage path (default: `data/event_bookings.db`)
+- `EVENT_BOOKINGS_PATH` – Booking request storage path (default: `data/event_bookings.db`). The same SQLite file holds sponsor requests in a `sponsor_requests` table.
 - `ADMIN_PASSWORD` – Optional password that enables moderator access to the Admin page
 - `DEP_EVENT_DURATION_MINUTES` – Default existing Meetup event conflict window in minutes (default: `120`)
 - `DEP_EVENT_TZ` – Time zone used for display and naive booking datetimes (default: `Asia/Manila`)
