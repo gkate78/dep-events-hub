@@ -139,64 +139,22 @@ def _query_param_value(name: str) -> str | None:
     return value or None
 
 
-VIEWPORT_STATE_KEY = "vw_param"
-DEFAULT_VIEWPORT_WIDTH = 1200
+def is_mobile_client(headers) -> bool:
+    """Whether the request comes from a phone, judged from its headers.
 
-# components.html runs this inside a sandboxed iframe, so it adds a script to
-# the parent page: from there it reads the real window width and reloads the
-# page with ?vw=<width>, keeping the other query parameters. Run from the
-# iframe itself, it measured and reloaded only the iframe.
-_VIEWPORT_PROBE = """
-<script>
-  try {
-    const page = window.parent;
-    if (!new URLSearchParams(page.location.search).get("vw")) {
-      const probe = page.document.createElement("script");
-      probe.textContent = `
-        (() => {
-          const params = new URLSearchParams(window.location.search);
-          if (params.get("vw")) return;
-          params.set("vw", String(window.innerWidth));
-          window.location.replace(
-            window.location.pathname + "?" + params.toString() + window.location.hash
-          );
-        })();
-      `;
-      page.document.head.appendChild(probe);
-    }
-  } catch (error) {
-    // The parent page can't be reached; the app keeps its default width.
-  }
-</script>
-"""
-
-
-def _parse_viewport_width(raw_value) -> int | None:
-    try:
-        width = int(raw_value) if raw_value is not None else None
-    except (TypeError, ValueError):
-        return None
-    return width if width and width > 0 else None
-
-
-def ensure_client_preferences() -> tuple[str, int | None]:
-    """Return the theme and the browser's window width in pixels.
-
-    The width comes from ?vw=, which the probe adds on the first load of a
-    visit. It is kept in session state because switching pages drops the
-    query string, and probing again would reload the page each time.
+    Chromium browsers send ``Sec-CH-UA-Mobile`` (``?1`` on phones); others are
+    judged by "Mobi" in the User-Agent, which phones include and tablets and
+    desktops don't. Unknown requests count as desktop. This replaces a width
+    probe that reloaded the page on every first visit.
     """
-    viewport_width = _parse_viewport_width(_query_param_value("vw"))
-    if viewport_width is not None:
-        st.session_state[VIEWPORT_STATE_KEY] = viewport_width
-        return "light", viewport_width
+    hint = (headers.get("Sec-CH-UA-Mobile") or "").strip()
+    if hint in ("?1", "?0"):
+        return hint == "?1"
+    return "Mobi" in (headers.get("User-Agent") or "")
 
-    remembered = _parse_viewport_width(st.session_state.get(VIEWPORT_STATE_KEY))
-    if remembered is not None:
-        return "light", remembered
 
-    components.html(_VIEWPORT_PROBE, height=0)
-    return "light", DEFAULT_VIEWPORT_WIDTH
+def _request_headers():
+    return st.context.headers
 
 
 def safe_rerun() -> None:
@@ -1254,8 +1212,8 @@ def render_booking_request_form(events_df, default_date=None, form_key="booking_
 def _clear_booking_modal():
     """Close the booking dialog: forget the chosen date and drop ``?book=``.
 
-    Only the ``book`` parameter is removed, so other query parameters such as
-    ``vw`` survive. Without this the date in the URL reopens the dialog.
+    Only the ``book`` parameter is removed, so other query parameters
+    survive. Without this the date in the URL reopens the dialog.
     """
     st.session_state.pop("cal_modal_date", None)
     st.query_params.pop("book", None)
@@ -3042,7 +3000,7 @@ def main():
     else:
         forget_sign_in_page()
 
-    _, viewport_width = ensure_client_preferences()
+    is_narrow = is_mobile_client(_request_headers())
     plotly_template = "plotly_white"
 
     PAGE_VIEW = (
@@ -3407,8 +3365,6 @@ def main():
         unsafe_allow_html=True,
     )
     render_header(logo)
-
-    is_narrow = viewport_width is not None and viewport_width < 800
 
     if pulse_source == "Unavailable":
         st.error(

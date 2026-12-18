@@ -49,7 +49,7 @@ def test_booking_date_opens_dialog_without_fallback_warning(booking_date):
 
 
 def test_submitting_a_booking_saves_it_and_closes_the_dialog(booking_date):
-    at = run_page(PAGE, {"book": booking_date})
+    at = run_page(PAGE, {"book": booking_date, "utm_source": "newsletter"})
     key = form_key(booking_date)
     at.text_input(key=f"{key}_speaker").input("Test Speaker")
     at.text_input(key=f"{key}_email").input("speaker@example.test")
@@ -59,7 +59,8 @@ def test_submitting_a_booking_saves_it_and_closes_the_dialog(booking_date):
 
     assert saved_bookings() == [("Test Speaker", "Requested")]
     assert "book" not in at.query_params
-    assert at.query_params["vw"] == ["1200"]
+    # Only ?book= is removed; other query parameters survive.
+    assert at.query_params["utm_source"] == ["newsletter"]
     # The booking section shows this only when no date is selected, that is
     # when it no longer opens the dialog. (AppTest keeps the closed dialog's
     # widgets in its element tree, so their absence can't be asserted.)
