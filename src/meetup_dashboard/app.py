@@ -8,6 +8,7 @@ import re
 import sqlite3
 import threading
 import time as time_module
+from collections.abc import Iterable
 from datetime import UTC, date, datetime
 from datetime import time as dt_time
 from typing import Any, cast
@@ -62,7 +63,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 from streamlit.errors import StreamlitSecretNotFoundError
 
-from . import insights, member_estimates, notifications
+from . import insights, member_estimates, notifications, sponsors
 from .bookings import (
     DEFAULT_EVENT_DURATION_MINUTES,
     DEP_EVENT_TZ,
@@ -237,6 +238,7 @@ SIGN_IN_RETURN_PAGES = {
     "feedback": "views/06_Feedback.py",
     "calendar": "views/07_Booking_Calendar.py",
     "admin": "views/08_Admin.py",
+    "sponsor": "views/09_Sponsor.py",
 }
 _SIGN_IN_RETURNED_KEY = "dep_sign_in_returned"
 
@@ -438,7 +440,7 @@ def _site_url() -> str:
     return ""
 
 
-def send_booking_emails(emails: list[notifications.Email | None]) -> None:
+def send_booking_emails(emails: Iterable[notifications.Email | None]) -> None:
     """Send in the background so a slow mail server doesn't hold up the page."""
     emails = [email for email in emails if email is not None]
     if not emails or not EMAIL_SETTINGS.enabled:
@@ -2201,6 +2203,217 @@ def render_booking_section(events_df):
     _render_booking_modal(events_df, default_date=modal_date)
 
 
+SPONSOR_FORM = "sponsor_request_form"
+_SPONSOR_SAVED_KEY = "sponsor_request_saved"
+_SPONSOR_VERSION_KEY = "sponsor_form_version"
+
+
+def sponsor_field_key(field: str, version: int = 0) -> str:
+    """Widget key for a sponsor form field.
+
+    The version goes up after each sent request, so the next form is drawn with
+    new, empty fields. Clearing the old keys is not enough: the browser sends the
+    previous values back.
+    """
+    return f"{SPONSOR_FORM}_{version}_{field}"
+
+
+ANY_UPCOMING_EVENT = "Any upcoming event"
+
+
+def _upcoming_event_choices(df_up) -> dict[str, dict[str, str]]:
+    """Form labels for upcoming events, soonest first, with "any event" at the top."""
+    choices: dict[str, dict[str, str]] = {ANY_UPCOMING_EVENT: {}}
+    if df_up is None or df_up.empty:
+        return choices
+    events = df_up.copy()
+    events["when"] = pd.to_datetime(events["Date and Time"], errors="coerce")
+    for _, row in events.sort_values("when").iterrows():
+        title = clean_title(row.get("Event Title", ""))
+        if not title:
+            continue
+        day = row["when"].strftime("%b %d, %Y") if pd.notna(row["when"]) else "date TBA"
+        choices[f"{title} ({day})"] = {
+            "event_id": str(row.get("Event ID") or ""),
+            "event_title": title,
+            "event_datetime": str(row.get("Date and Time") or ""),
+        }
+    return choices
+
+
+def _render_sponsor_sign_in() -> None:
+    """Shown instead of the sponsor form to visitors who are not signed in."""
+    if not _oidc_configured():
+        st.info(
+            "Sponsor requests need Google sign-in, which is not set up on this site yet. "
+            "Please contact an organizer through Meetup in the meantime."
+        )
+        return
+    if st.user.to_dict().get("is_logged_in"):
+        st.warning(
+            "Your Google sign-in did not share an email address, so a sponsor request "
+            "can't be saved. Please contact an organizer instead."
+        )
+        _render_google_sign_out("sponsor_sign_out")
+        return
+    st.caption("Sign in with Google to send a sponsor request. Organizers will reply by email.")
+    remember_sign_in_page()
+    if st.button("Sign in with Google to sponsor", key="sponsor_sign_in"):
+        st.login()
+
+
+def render_sponsor_page(df_up) -> None:
+    st.subheader("Sponsor an event")
+    st.markdown(
+        "DEP events are free and run by volunteers. Organisations help by hosting us, "
+        "feeding attendees, giving prizes or swag, funding costs, or lending speakers and "
+        "mentors. Tell us what you can offer, for a specific event or any upcoming one, "
+        "and an organizer will reply by email."
+    )
+    sponsor = current_booker()
+    if sponsor is None:
+        _render_sponsor_sign_in()
+        return
+    _render_google_sign_out("sponsor_sign_out")
+
+    if st.session_state.pop(_SPONSOR_SAVED_KEY, False):
+        st.success("Thank you! Your sponsor request was sent. Organizers will reply by email.")
+
+    requests_df = sponsors.load_sponsor_requests(EVENT_BOOKINGS_PATH)
+    pending = sponsors.pending_request_count(requests_df, sponsor["key"])
+    if pending >= sponsors.MAX_PENDING_SPONSOR_REQUESTS:
+        st.info(
+            f"You have {pending} sponsor requests waiting for a reply, the most allowed at "
+            "once. You can send another after organizers respond."
+        )
+        return
+
+    version = int(st.session_state.get(_SPONSOR_VERSION_KEY, 0))
+
+    def key(field: str) -> str:
+        return sponsor_field_key(field, version)
+
+    choices = _upcoming_event_choices(df_up)
+    st.session_state.setdefault(key("contact"), sponsor["name"])
+    with st.form(SPONSOR_FORM, clear_on_submit=False):
+        event_label = st.selectbox("Event", list(choices), key=key("event"))
+        organisation = st.text_input(
+            "Organisation",
+            max_chars=sponsors.MAX_LENGTHS["organisation"],
+            key=key("organisation"),
+        )
+        contact_name = st.text_input(
+            "Contact name",
+            max_chars=sponsors.MAX_LENGTHS["contact_name"],
+            key=key("contact"),
+        )
+        st.text_input(
+            "Email (from your Google account; private, used for organizer contact only)",
+            value=sponsor["email"],
+            disabled=True,
+            key=key("google_email"),
+        )
+        offers = st.multiselect("What you can offer", sponsors.OFFER_OPTIONS, key=key("offers"))
+        message = st.text_area(
+            "Message (optional)",
+            max_chars=sponsors.MAX_LENGTHS["message"],
+            help="Details such as venue capacity, budget, or what you'd like in return.",
+            key=key("message"),
+        )
+        submitted = st.form_submit_button("Send sponsor request")
+
+    if not submitted:
+        return
+    record = {
+        **choices.get(event_label, {}),
+        "organisation": organisation,
+        "contact_name": contact_name,
+        "email": sponsor["email"],
+        "offers": offers,
+        "message": message,
+        "submitted_at": datetime.now(UTC).isoformat(),
+        "requester_key": sponsor["key"],
+    }
+    problems = sponsors.validate_request(record)
+    if problems:
+        for problem in problems:
+            st.warning(problem)
+        return
+    try:
+        sponsors.save_sponsor_request(EVENT_BOOKINGS_PATH, record)
+    except sponsors.SponsorStorageError:
+        logger.warning("Sponsor request not saved: EVENT_BOOKINGS_PATH is not a SQLite file")
+        st.error("Sponsor requests can't be saved on this site right now. Please try again later.")
+        return
+    site = _site_url()
+    send_booking_emails(
+        notifications.new_sponsor_request_emails(
+            {**record, "offers": "; ".join(sponsors.clean_offers(offers))},
+            MODERATOR_EMAILS,
+            f"{site}/Admin" if site else "",
+        )
+    )
+    st.session_state[_SPONSOR_VERSION_KEY] = version + 1
+    st.session_state[_SPONSOR_SAVED_KEY] = True
+    st.rerun()
+
+
+def render_admin_sponsor_requests() -> None:
+    st.subheader("Sponsor requests")
+    requests_df = sponsors.load_sponsor_requests(EVENT_BOOKINGS_PATH)
+    if requests_df.empty:
+        st.info("No sponsor requests yet.")
+        return
+    new_count = int((requests_df["status"] == sponsors.NEW_STATUS).sum())
+    st.caption(
+        f"{len(requests_df)} request(s), {new_count} new. Reply to the sponsor by email, "
+        "then record the outcome here."
+    )
+    actor = current_moderator() or ""
+    with st.form("admin_sponsor_form"):
+        chosen: dict[int, str] = {}
+        for _, request in requests_df.iterrows():
+            request_id = int(request["id"])
+            status = str(request["status"]).strip() or sponsors.NEW_STATUS
+            event = str(request["event_title"] or "").strip() or ANY_UPCOMING_EVENT
+            label = f"{clean_title(request['organisation'])} — {clean_title(event)} [{status}]"
+            with st.expander(label, expanded=status == sponsors.NEW_STATUS):
+                updated_by = str(request["updated_by"] or "").strip()
+                last_change = f"{request['updated_at']} by {updated_by}" if updated_by else "None"
+                st.markdown(
+                    f"**Contact:** {sanitize_title(request['contact_name'])}  \n"
+                    f"**Email:** {sanitize_title(request['email'])}  \n"
+                    f"**Event:** {sanitize_title(event)}  \n"
+                    f"**Offering:** {sanitize_title(request['offers']) or 'See message'}  \n"
+                    f"**Submitted:** {request['submitted_at']}  \n"
+                    f"**Last status change:** {last_change}"
+                )
+                st.text(str(request["message"] or "").strip() or "No message.")
+                options = list(sponsors.STATUSES)
+                if status not in options:
+                    options.insert(0, status)
+                chosen[request_id] = st.selectbox(
+                    "Status",
+                    options,
+                    index=options.index(status),
+                    key=f"admin_sponsor_status_{request_id}",
+                )
+        save = st.form_submit_button("Save sponsor updates")
+    if not save:
+        return
+    changed = 0
+    for request_id, status in chosen.items():
+        if status in sponsors.STATUSES and sponsors.update_status(
+            EVENT_BOOKINGS_PATH, request_id, status, updated_by=actor
+        ):
+            changed += 1
+    if changed:
+        st.success(f"Saved {changed} sponsor status update(s).")
+        safe_rerun()
+    else:
+        st.info("No status changes were made.")
+
+
 def _status_change_emails(before, after) -> list[notifications.Email | None]:
     """One email per request whose status the moderator just changed."""
     emails: list[notifications.Email | None] = []
@@ -2377,6 +2590,11 @@ HUB_SECTIONS: tuple[tuple[str, str, str], ...] = (
         "How DEP is trending, which series are growing or fading, what draws a crowd "
         "and who's speaking.",
     ),
+    (
+        "views/09_Sponsor.py",
+        "Sponsor",
+        "Offer a venue, food, prizes, swag, funding or mentors for an upcoming event.",
+    ),
 )
 
 
@@ -2445,6 +2663,7 @@ def render_landing_page(df_up, df_past, member_count, speaker_aliases=None) -> N
         nav_link("views/01_Meetup_Events.py", "See all events")
         nav_link("views/07_Booking_Calendar.py", "Offer a talk")
         nav_link("views/06_Feedback.py", "Rate an event")
+        nav_link("views/09_Sponsor.py", "Sponsor an event")
 
     next_event = None
     if df_up is not None and not df_up.empty:
@@ -3567,13 +3786,17 @@ def main():
     if PAGE_VIEW == "calendar":
         render_community_calendar_section(feedback_df, df_up, df_past, narrow_viewport=is_narrow)
 
+    if PAGE_VIEW == "sponsor":
+        render_sponsor_page(df_up)
+
     if PAGE_VIEW == "admin":
         render_moderator_access()
         if not is_moderator_authenticated():
-            st.caption("Sign in as a moderator to manage booking requests.")
+            st.caption("Sign in as a moderator to manage booking and sponsor requests.")
         else:
             bookings_df = load_event_bookings(EVENT_BOOKINGS_PATH)
             render_admin_booking_page(bookings_df)
+            render_admin_sponsor_requests()
 
     if PAGE_VIEW == "insights":
         render_insights_page(

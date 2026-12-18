@@ -14,6 +14,7 @@ FILE_PAGE_URLS = {
     "Feedback",
     "Booking_Calendar",
     "Admin",
+    "Sponsor",
 }
 
 
@@ -70,6 +71,7 @@ HEADER_MENU = [
     ("Booking Calendar", "Booking_Calendar"),
     ("Feedback", "Feedback"),
     ("Insights", "Insights"),
+    ("Sponsor", "Sponsor"),
     ("Admin", "Admin"),
 ]
 
