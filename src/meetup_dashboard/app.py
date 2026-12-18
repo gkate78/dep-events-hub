@@ -2567,6 +2567,8 @@ def render_header_nav() -> None:
 
 MEETUP_GROUP_URL = f"https://www.meetup.com/{URLNAME}/"
 DEP_WEBSITE_URL = "https://dataengineering.ph/"
+UPCOMING_TAB = "Upcoming Events"
+PAST_TAB = "Past Events"
 # Opens the DEP website in a new tab, so the hub stays open behind it.
 DEP_WEBSITE_LINK_ATTRS = f'href="{DEP_WEBSITE_URL}" target="_blank" rel="noopener noreferrer"'
 
@@ -3659,7 +3661,12 @@ def main():
             )
             feedback_counts = fb.groupby("event_id", observed=True).size().to_dict()
 
-        tab1, tab2 = st.tabs(["Upcoming Events", "Past Events"])
+        # With nothing coming up (overall or in the chosen series), open on the past
+        # events instead of an empty tab.
+        tab1, tab2 = st.tabs(
+            [UPCOMING_TAB, PAST_TAB],
+            default=PAST_TAB if df_up_events.empty else UPCOMING_TAB,
+        )
 
         # The year/month filter browses the archive only. Applying it to
         # upcoming events hid every event scheduled in a later year.
@@ -3699,7 +3706,10 @@ def main():
                     df_up_display, allow_html_columns=["Event Title", "Feedback"]
                 )
             else:
-                st.info("No upcoming events found.")
+                st.info(
+                    "No upcoming events are posted yet. See the Past Events tab, or check "
+                    f"[Meetup]({MEETUP_GROUP_URL}) for new ones."
+                )
 
         with tab2:
             available_years = event_years(df_past_events)
