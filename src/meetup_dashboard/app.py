@@ -2353,6 +2353,9 @@ def render_header_nav() -> None:
 
 
 MEETUP_GROUP_URL = f"https://www.meetup.com/{URLNAME}/"
+DEP_WEBSITE_URL = "https://dataengineering.ph/"
+# Opens the DEP website in a new tab, so the hub stays open behind it.
+DEP_WEBSITE_LINK_ATTRS = f'href="{DEP_WEBSITE_URL}" target="_blank" rel="noopener noreferrer"'
 
 # What each page is for, shown on the landing page. Keep in step with NAV_ITEMS.
 HUB_SECTIONS: tuple[tuple[str, str, str], ...] = (
@@ -2965,9 +2968,11 @@ def render_header(logo: str) -> None:
             width="content",
         ):
             if logo:
+                # The logo links to the DEP website; the title next to it links home.
                 st.markdown(
+                    f'<a {DEP_WEBSITE_LINK_ATTRS} class="header-logo-link">'
                     f'<img src="data:image/png;base64,{logo}" class="header-logo" '
-                    'alt="Data Engineering Pilipinas logo">',
+                    'alt="Data Engineering Pilipinas website (opens in a new tab)"></a>',
                     unsafe_allow_html=True,
                     width="content",
                 )
@@ -3329,6 +3334,22 @@ def main():
                 text-align: center;
                 opacity: 0.85;
             }
+            .footer-text a {
+                color: var(--dep-blue);
+                text-decoration: underline;
+                text-underline-offset: 2px;
+            }
+            .header-logo-link {
+                display: inline-flex;
+                border-radius: 6px;
+            }
+            /* Streamlit sets "a:focus { outline: none }" on Markdown links, so
+               these selectors are made more specific to keep a keyboard focus ring. */
+            .st-key-dep_brand a.header-logo-link:focus-visible,
+            .stMarkdown .footer-text a:focus-visible {
+                outline: 2px solid var(--dep-blue);
+                outline-offset: 2px;
+            }
             @media (max-width: 768px) {
                 .header-title,
                 .st-key-dep_brand_text a p,
@@ -3589,7 +3610,8 @@ def main():
 
     st.caption(f"Data source: {pulse_source} | Last refresh: {pulse_saved_at or 'n/a'}")
     st.markdown(
-        '<div class="footer-text">Copyright © 2026 Katherine Bulac for Data Engineering Pilipinas Community.</div>',
+        '<div class="footer-text">Copyright © 2026 Katherine Bulac for '
+        f"<a {DEP_WEBSITE_LINK_ATTRS}>Data Engineering Pilipinas</a> Community.</div>",
         unsafe_allow_html=True,
     )
 
