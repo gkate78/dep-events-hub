@@ -8,11 +8,11 @@ This folder explains why DEP Events Hub exists, how it was built, what it shows,
 
 DEP runs DataMasters, AI Study Group, Open Track and other event series on Meetup. But Meetup shows one event at a time, and it can't answer an organizer's real questions: are we growing, which series is fading, what draws a crowd, who should we invite back to speak? DEP Events Hub pulls the group's full event history from the Meetup GraphQL API, groups the events into series, compares recent months with the months before, and states each answer in one sentence. Around that it adds the community workflows Meetup lacks: a booking calendar for speakers, one feedback rating per person per event, sponsor offers, and a moderator page. Each of these uses Google sign-in.
 
-| | |
+| At a glance | |
 |---|---|
 | Data | 114 past events (Oct 2023 – Dec 2026), 5,574 RSVPs, 6,372 members, 35 named speakers, 8 series (live data, 18 Dec 2026) |
 | Stack | Python 3.11, Streamlit, pandas, Plotly, SQLite, Docker, Dokploy, GitHub Actions |
-| Size | ~6,400 lines of application code, 249 automated tests, 49 pull requests, built Mar–Dec 2026 |
+| Size | ~6,400 lines of application code, 249 automated tests, 50 pull requests, built Mar–Dec 2026 |
 | Quality gates | ruff, black, mypy and pytest on every push and pull request |
 
 ## Chapters
