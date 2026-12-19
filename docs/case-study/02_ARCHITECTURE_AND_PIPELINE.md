@@ -29,7 +29,7 @@ flowchart LR
     P3 --> D3[(speaker_overrides.db)]
     P2 --> E[Email<br/>Gmail SMTP or Mailjet]
     P3 --> E
-    D1 & D2 & D3 --> B[backup_runtime_data.py<br/>checksummed, optional S3]
+    D1 & D2 & D3 --> B[backup_runtime_data.py<br/>all 4 DBs incl. snapshot,<br/>checksummed, optional S3]
 ```
 
 Everything runs in one Docker container on Dokploy. The four SQLite files are bind-mounted from the host, so they survive deploys.
