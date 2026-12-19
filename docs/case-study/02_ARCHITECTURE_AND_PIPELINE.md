@@ -3,50 +3,55 @@
 ## Big picture
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph Sources
+        direction LR
         M[Meetup GraphQL API<br/>events, RSVPs, speakers, members]
         X[Meetup member export<br/>one-off CSV]
         G[Google sign-in<br/>OIDC]
     end
 
     subgraph Extract_Load["Extract + load"]
-        F[gql_request<br/>retries, backoff, Retry-After]
-        S[(Snapshot DB<br/>SQLite: events + member_counts)]
-        J[fetch_snapshot.py<br/>daily 06:00 Manila]
+        direction LR
+        J[fetch_snapshot.py<br/>daily 06:00 Manila] --> F[gql_request<br/>retries, backoff, Retry-After] --> S[(Snapshot DB<br/>SQLite: events + member_counts)]
     end
 
     subgraph Transform["Transform (pandas)"]
-        T1[Speaker parsing<br/>split, normalise, reviewed aliases]
-        T2[Series rules<br/>title to series]
-        T3[insights.py<br/>windows, medians, statuses, takeaways]
+        direction LR
+        T1[Speaker parsing<br/>split, normalise, reviewed aliases] --> T2[Series rules<br/>title to series] --> T3[insights.py<br/>windows, medians, statuses, takeaways]
     end
 
     subgraph App["Streamlit app (Docker on Dokploy)"]
+        direction LR
         P1[Home · Events · Insights]
         P2[Booking Calendar · Feedback · Sponsor]
         P3[Admin]
     end
 
     subgraph Runtime_DBs["Runtime databases (SQLite, bind-mounted)"]
+        direction LR
         D1[(feedback.db)]
         D2[(event_bookings.db<br/>bookings + sponsor_requests)]
         D3[(speaker_overrides.db)]
     end
 
-    E[Email: Gmail SMTP<br/>or Mailjet]
-    B[backup_runtime_data.py<br/>checksummed archive, optional S3]
+    subgraph Outputs["Notifications and backups"]
+        direction LR
+        E[Email: Gmail SMTP<br/>or Mailjet]
+        B[backup_runtime_data.py<br/>checksummed archive, optional S3]
+    end
 
-    M --> F --> S
-    J --> F
+    M --> F
+    S --> T1
     X -->|monthly totals only| T3
-    S --> T1 --> T2 --> T3 --> P1
-    D3 --> T1
-    G --> P2 & P3
+    T3 --> P1
+    D3 -->|reviewed aliases| T1
+    G -->|sign-in| P2 & P3
     P2 <--> D1 & D2
     P3 <--> D2 & D3
     P2 & P3 --> E
-    D1 & D2 & D3 & S --> B
+    Runtime_DBs -->|daily archive| B
+    S --> B
 ```
 
 It is a **medallion pipeline at small scale**: raw data is kept as it arrived, cleaned in one layer, and shaped for analysis in the next, so each step can be fixed and re-run on its own.
