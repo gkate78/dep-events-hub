@@ -367,10 +367,7 @@ This repo includes CI checks:
 To run locally:
 ```bash
 pip install -r requirements.txt -r requirements-dev.txt
-ruff check .
-black --check .
-mypy
-pytest -q
+make check   # runs all four, in the same order as CI
 ```
 
 Unit tests live in `tests/unit`. Page tests in `tests/integration` run the Streamlit pages
@@ -389,18 +386,27 @@ For an off-site production copy, set `BACKUP_S3_BUCKET`, AWS credentials with wr
 For production backup storage, restore instructions, and recovery verification, follow [docs/recovery_runbook.md](docs/recovery_runbook.md).
 
 ## Project layout
+Every table and column is described in the [data model](docs/case-study/07_DATA_MODEL.md).
+
 ```text
 src/meetup_dashboard/
   ├── __init__.py
   ├── app.py                # Streamlit app UI + data loading
   ├── bookings.py           # Speaker booking persistence and conflict helpers
+  ├── feedback.py           # One rating per person per event
   ├── insights.py           # Insights page calculations and takeaways
+  ├── member_estimates.py   # Monthly member totals from Meetup's member export
   ├── metrics.py            # Speaker names, leaderboard and pulse scoring
+  ├── moderators.py         # Moderator allow-list and sign-in checks
   ├── navigation.py         # Site pages and the header menu
-  ├── notifications.py      # Booking emails through Gmail (SMTP) or Mailjet
-  └── snapshot.py           # Snapshot refresh helper
+  ├── notifications.py      # Booking and sponsor emails through Gmail (SMTP) or Mailjet
+  ├── recovery.py           # Checksummed backup and restore
+  ├── series.py             # Title rules that assign each event to a series
+  ├── snapshot.py           # Snapshot refresh helper
+  └── sponsors.py           # Sponsor requests, validation and statuses
 meetup.py                  # Root Streamlit entrypoint: registers the pages
-fetch_snapshot.py          # Root snapshot fetch wrapper
+fetch_snapshot.py          # Daily job: refresh the snapshot and record the member count
+backup_runtime_data.py     # Create or restore a runtime-data backup
 views/00_Home.py           # Home page (served at /)
 views/01_Meetup_Events.py
 views/02_KPI_Overview.py   # Old URL, opens Insights
@@ -409,7 +415,8 @@ views/04_Analytics.py      # Old URL, opens Insights
 views/05_Speakers.py       # Old URL, opens Insights
 views/06_Feedback.py       # Dedicated Feedback page entrypoint
 views/07_Booking_Calendar.py # Dedicated Booking Calendar page entrypoint
-views/08_Admin.py          # Moderator booking management page
+views/08_Admin.py          # Moderator page: bookings and sponsor requests
+views/09_Sponsor.py        # Sponsor offers for an event
 docs/
 tests/
 .github/workflows/ci.yml
