@@ -3,7 +3,9 @@ RUFF=ruff
 PYTEST=pytest
 DOCKER_COMPOSE=docker compose
 
-.PHONY: test lint format run compose backup
+MYPY=mypy
+
+.PHONY: test lint format check run compose backup
 
 test:
 	$(PYTEST) -q
@@ -13,6 +15,13 @@ lint:
 
 format:
 	$(BLACK) .
+
+# The same four checks CI runs, in the same order.
+check:
+	$(RUFF) check .
+	$(BLACK) --check .
+	$(MYPY)
+	$(PYTEST) -q
 
 run:
 	streamlit run meetup.py --server.address 0.0.0.0 --server.port $${PORT:-8501}

@@ -19,9 +19,9 @@ This roadmap prioritizes a fast, safe return to a known-good state after a failu
 
 ## Phase 3 — security and scale
 
-1. Replace the shared admin password with individual organizer identities, roles, throttling, and an audit log.
-2. Add anti-spam controls to public forms.
-3. Escape all dynamic values before rendering HTML.
+1. ~~Replace the shared admin password with individual organizer identities, throttling, and an audit log.~~ Done: moderators sign in with Google and are an allow-list in `MODERATOR_EMAILS`; every status change records `updated_by` and `updated_at`; the legacy password allows 5 tries, then a 5-minute wait. Still open: separate roles (every moderator can do everything).
+2. ~~Add anti-spam controls to public forms.~~ Done: every public form needs Google sign-in, with at most 3 pending booking requests and 3 new sponsor requests per account, checked when saving.
+3. ~~Escape all dynamic values before rendering HTML.~~ Done in #44: values in raw-HTML cards are HTML-escaped.
 4. Migrate runtime data to managed Postgres before running multiple app replicas or assigning multiple simultaneous operators.
 
 ## Recovery objective

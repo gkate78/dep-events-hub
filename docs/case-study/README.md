@@ -26,6 +26,7 @@ DEP runs DataMasters, AI Study Group, Open Track and other event series on Meetu
 | 04 | [Analysis and dashboards](04_ANALYSIS_AND_DASHBOARDS.md) | Each page's questions, how to read it, the statistics behind it and their caveats |
 | 05 | [Challenges and learnings](05_CHALLENGES_AND_LEARNINGS.md) | The hardest problems, how they were found and fixed, and what they taught |
 | 06 | [Limitations and next steps](06_LIMITATIONS_AND_NEXT_STEPS.md) | What the app can't tell you yet, and what to build next |
+| 07 | [Data model](07_DATA_MODEL.md) | Every table, how they join, and the rule behind each column |
 
 ## How to read this
 
@@ -33,7 +34,20 @@ DEP runs DataMasters, AI Study Group, Open Track and other event series on Meetu
 |---|---|
 | A 5-minute overview | This page, then the [design decisions summary table](03_DESIGN_DECISIONS.md#summary) |
 | The full story in 15 minutes | [00 Overview](00_PROJECT_OVERVIEW.md), [03 Design decisions](03_DESIGN_DECISIONS.md), [05 Challenges](05_CHALLENGES_AND_LEARNINGS.md) |
-| The data and the statistics | [01 Data sources](01_DATA_SOURCES.md) and [04 Analysis](04_ANALYSIS_AND_DASHBOARDS.md) |
+| The data and the statistics | [01 Data sources](01_DATA_SOURCES.md), [07 Data model](07_DATA_MODEL.md) and [04 Analysis](04_ANALYSIS_AND_DASHBOARDS.md) |
 | To run or maintain it | [02 Architecture and pipeline](02_ARCHITECTURE_AND_PIPELINE.md) and the main [README](../../README.md) |
 
 Operational docs live one level up: [production readiness](../production_readiness.md), [recovery runbook](../recovery_runbook.md), [calendar features](../calendar_features.md). Setup and configuration are in the main [README](../../README.md).
+
+## Handover checklist
+
+What someone taking over the project needs, and where to find it:
+
+| Question | Answer | Where |
+|---|---|---|
+| Can it run from this repository alone? | Yes, with a Meetup token. Without one, page tests run on a temporary snapshot | [02 · Run order](02_ARCHITECTURE_AND_PIPELINE.md#run-order) |
+| No credentials or machine paths committed? | Yes. Secrets come from the environment or `secrets.toml`, with `.env.example` and `secrets.toml.example` as templates; runtime databases and the member export stay out of Git | [01 · Privacy](01_DATA_SOURCES.md#privacy) |
+| Can a manager read the findings in under 3 minutes? | Yes | [00 · Key insights and recommendations](00_PROJECT_OVERVIEW.md) |
+| Can a new analyst read the dashboards and the data? | Each page's questions, how to read it and its caveats; every table and column | [04](04_ANALYSIS_AND_DASHBOARDS.md), [07](07_DATA_MODEL.md) |
+| Can a new data engineer rebuild and check it? | Exact commands, `make check` for the CI gates, and a table of where to look when something breaks | [02](02_ARCHITECTURE_AND_PIPELINE.md) |
+| Are limitations stated? | Data, technical, risks and next steps | [06](06_LIMITATIONS_AND_NEXT_STEPS.md) |

@@ -1,7 +1,7 @@
-# DEP Meetup Calendar Feature
+# Calendar, feedback and booking features
 
 ## 🎯 Overview
-This document describes the community calendar, feedback, booking, and moderator workflow in the DEP Meetup Streamlit analytics app.
+This document describes the community calendar, feedback, booking, and moderator workflow in DEP Events Hub.
 The app uses a fixed light Streamlit theme so the interface stays readable on devices that prefer dark mode.
 
 ### ✅ What’s included
@@ -68,10 +68,8 @@ Set these environment variables (or Streamlit secrets):
 ## 🧪 Validation commands
 
 ```bash
-python -m py_compile meetup.py
-ruff check .
-python -m pytest -q
-streamlit run meetup.py
+make check   # ruff, black --check, mypy and pytest, the same as CI
+make run     # streamlit run meetup.py
 ```
 
 ## 📌 Notes

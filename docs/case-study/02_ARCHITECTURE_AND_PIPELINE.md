@@ -103,7 +103,7 @@ make run                      # streamlit run meetup.py
 **Quality gates (same as CI):**
 
 ```bash
-ruff check . && black --check . && mypy && pytest -q   # 249 tests, no network or token needed
+make check    # ruff, black --check, mypy, pytest: 249 tests, no network or token needed
 ```
 
 **Data refresh and backup:**
