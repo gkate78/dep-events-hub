@@ -107,7 +107,7 @@ source .venv/bin/activate
 DATA_TTL_SECONDS=86400 .venv/bin/python -m streamlit run meetup.py
 ```
 
-`fetch_snapshot.py` fetches the latest Meetup data and saves the snapshot, and with a SQLite `SNAPSHOT_PATH` it also records the day's member count for the Insights membership chart. It exits with status `1` when the live API could not be read. In production it runs daily on Dokploy (see [Daily data refresh](#daily-data-refresh)). It must run where `SNAPSHOT_PATH` is the mounted production file; a run on GitHub Actions or another machine writes to a copy that the app never reads.
+`fetch_snapshot.py` fetches the latest Meetup data and saves the snapshot, and with a SQLite `SNAPSHOT_PATH` it also records the day's member count for the Insights membership chart. It exits with status `1` when the live API could not be read, or when the fetched data fails its quality checks (no past events, fewer past events than the saved snapshot, blank or duplicate event IDs, unreadable dates, negative RSVPs). A failed check keeps the last good snapshot instead of overwriting it; smaller problems such as missing RSVP counts are logged as warnings. In production it runs daily on Dokploy (see [Daily data refresh](#daily-data-refresh)). It must run where `SNAPSHOT_PATH` is the mounted production file; a run on GitHub Actions or another machine writes to a copy that the app never reads.
 
 ## Data files
 The app expects these runtime files to be writable:
@@ -393,6 +393,7 @@ src/meetup_dashboard/
   ├── __init__.py
   ├── app.py                # Streamlit app UI + data loading
   ├── bookings.py           # Speaker booking persistence and conflict helpers
+  ├── data_quality.py       # Checks a Meetup fetch before it replaces the snapshot
   ├── feedback.py           # One rating per person per event
   ├── insights.py           # Insights page calculations and takeaways
   ├── member_estimates.py   # Monthly member totals from Meetup's member export

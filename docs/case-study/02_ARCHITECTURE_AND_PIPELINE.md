@@ -63,10 +63,11 @@ It is a **medallion pipeline at small scale**: raw data is kept as it arrived, c
 ```text
 meetup.py                      # Entry point: registers pages with st.navigation
 views/00_Home.py … 09_Sponsor.py  # One thin file per page URL; old URLs redirect to Insights
-fetch_snapshot.py              # Daily job: refresh snapshot + record member count (exit 1 on API failure)
+fetch_snapshot.py              # Daily job: refresh snapshot + record member count (exit 1 on API or quality failure)
 backup_runtime_data.py         # create / restore checksummed backups
 src/meetup_dashboard/
   app.py            # Data loading, page rendering, forms
+  data_quality.py   # Checks a fetch before it replaces the snapshot
   insights.py       # Pure analytics: windows, comparisons, statuses, takeaways
   metrics.py        # Speaker parsing, aliases, leaderboard
   series.py         # Title rules that assign each event to a series
@@ -76,7 +77,7 @@ src/meetup_dashboard/
   notifications.py  # Email messages and SMTP / Mailjet delivery
   member_estimates.py  # Monthly totals from the member export
   navigation.py, moderators.py, recovery.py, snapshot.py
-tests/unit/         # 130 test functions on the pure modules
+tests/unit/         # 140 test functions on the pure modules
 tests/integration/  # 66 page tests running real pages with streamlit.testing AppTest
 ```
 
@@ -103,7 +104,7 @@ make run                      # streamlit run meetup.py
 **Quality gates (same as CI):**
 
 ```bash
-make check    # ruff, black --check, mypy, pytest: 249 tests, no network or token needed
+make check    # ruff, black --check, mypy, pytest: 263 tests, no network or token needed
 ```
 
 **Data refresh and backup:**
@@ -121,6 +122,7 @@ python backup_runtime_data.py create      # checksummed archive of all four data
 |---|---|---|
 | Footer says data is from a snapshot, not "Live API" | Extract | `MEETUP_TOKEN`, container network; logs show `API request failed with HTTP …` and retry times |
 | Numbers are days old | Schedule | Dokploy Schedules tab: did `fetch_snapshot.py` exit 0? |
+| Refresh fails with "data quality error(s)" | Quality gate | The job log names each failed check; the last good snapshot is still served |
 | Membership chart has gaps | Load | `SELECT * FROM member_counts ORDER BY day DESC LIMIT 3` on `SNAPSHOT_PATH` |
 | One speaker appears twice in rankings | Transform | Add a reviewed alias to `speaker_aliases` (and the seed CSV) |
 | An event sits in the wrong series | Transform | Title rules in `series.py`; add a case to `tests/unit/test_series.py` |
@@ -138,4 +140,4 @@ python backup_runtime_data.py create      # checksummed archive of all four data
 | Page (AppTest) | Every page runs in-process against a temporary snapshot and databases, with the Meetup API blocked | 66 functions | Catches crashes, wrong text and broken navigation without a browser or network |
 | Browser (Playwright, manual, before merging UI changes) | Real Chromium at 1366px and 390px against live data | Per PR | AppTest has no browser: form resets, iframes and reloads only show up here |
 
-Parametrized cases bring the pytest total to **249**.
+Parametrized cases bring the pytest total to **263**.

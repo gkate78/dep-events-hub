@@ -49,7 +49,7 @@ The app is an **ELT pipeline plus an analytics layer plus a small transactional 
 - One public site replaces manual spreadsheet work: a landing page with recent highlights, Events with series filters, a question-led Insights page, a Booking Calendar, Feedback, Sponsor and Admin.
 - **Reliability:** the site keeps working when Meetup is down (snapshot fallback with a visible "data from" note), refreshes daily on a schedule, and has checksummed backups with a written restore runbook.
 - **Data integrity:** one rating per person per event and the per-account pending limits are enforced by the database, not only hidden in the UI. Sign-in identity is stored as a hash, never as an email or name.
-- **Engineering quality:** 249 automated tests, including page tests that run every Streamlit page without network access. CI runs lint, formatting, type and test checks on every change. Dependency audits fixed all known-vulnerable packages.
+- **Engineering quality:** 263 automated tests, including page tests that run every Streamlit page without network access. CI runs lint, formatting, type and test checks on every change. Dependency audits fixed all known-vulnerable packages.
 - **Measured UX fixes:** the booking calendar's top edge moved from 546px to 345px on a laptop (from 754px to 425px on a phone), so the month fits on screen. Each first visit dropped from 2 page loads to 1 after the mobile-detection redesign.
 
 ## Recommendations for DEP

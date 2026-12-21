@@ -12,6 +12,7 @@ Each decision lists the options that were weighed, why the chosen one won for th
 | Storage | SQLite | CSV; Google Sheets; Postgres | Constraints and transactions with no server; safe online backup |
 | Failure mode | Labelled snapshot fallback | Error page | Yesterday's numbers, clearly marked, beat nothing |
 | Refresh | Schedule inside the app container | GitHub Actions cron | Must write to the mounted production file |
+| Data quality | Checks before the snapshot is saved | No checks; a framework (Great Expectations) | A bad fetch must never overwrite the fallback; 11 checks need no framework |
 | Central value | Median | Mean | One 288-RSVP event shouldn't move "typical" |
 | Comparison | Same-length period before | All-time totals; one fixed period | Answers "are we doing better now?"; the period is chosen and stated |
 | Significance | Transparent rules + "Too few events" | Statistical tests | Samples of 3–15 events; honesty over false precision |
@@ -119,6 +120,14 @@ Each decision lists the options that were weighed, why the chosen one won for th
 ---
 
 ## Data quality
+
+### Check the fetch before saving it, not the dashboard afterwards
+
+- **Options:** no checks (trust the API); checks on the dashboard after loading; a tool such as Great Expectations; a small set of checks in pandas before the snapshot is saved.
+- **Choice:** `data_quality.py` runs on every live fetch. Errors (no past events, past events lost since the last snapshot, blank or duplicate IDs, unreadable dates, negative RSVPs) stop the save and fail the daily refresh. Warnings (missing RSVP counts, blank titles, a member drop over 5%) are logged and the data is saved.
+- **Why:** the snapshot is the fallback when Meetup is down, so a truncated page or a schema change must not overwrite it. Past events only disappear when an organiser deletes one, so comparing the count with the last snapshot catches an incomplete fetch that looks fine row by row. Eleven checks on two small tables don't justify a framework and its configuration.
+- **Cost accepted:** the thresholds (5% fewer past events, 5% fewer members) are judgement calls. Pages still show a failed fetch until the cache expires; only the snapshot is protected.
+- **When to choose differently:** with several sources or a warehouse, a declarative tool (dbt tests, Great Expectations) gives shared, documented checks.
 
 ### Reviewed aliases, not fuzzy matching
 

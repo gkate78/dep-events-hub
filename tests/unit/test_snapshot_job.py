@@ -6,6 +6,7 @@ import pandas as pd
 import pytest
 
 from meetup_dashboard import snapshot
+from meetup_dashboard.data_quality import ERROR, WARNING, Issue
 
 
 def dashboard(source):
@@ -43,3 +44,26 @@ def test_refresh_that_raises_fails(monkeypatch, caplog):
 
     assert snapshot.main() == 1
     assert "disk full" in caplog.text
+
+
+def test_refresh_with_quality_errors_fails(monkeypatch, caplog):
+    data = dashboard("Live API")
+    data["quality_issues"] = [
+        Issue(ERROR, "Past events fell from 114 to 20 since the last snapshot"),
+        Issue(WARNING, "Meetup reported no member count"),
+    ]
+    monkeypatch.setattr(snapshot, "get_dashboard_data", lambda urlname: data)
+
+    assert snapshot.main() == 1
+    assert "1 data quality error(s); kept the last good snapshot" in caplog.text
+
+
+def test_refresh_with_only_quality_warnings_succeeds(monkeypatch, caplog):
+    data = dashboard("Live API")
+    data["quality_issues"] = [Issue(WARNING, "1 past event(s) have no RSVP count")]
+    monkeypatch.setattr(snapshot, "get_dashboard_data", lambda urlname: data)
+
+    with caplog.at_level(logging.INFO, logger="fetch_snapshot"):
+        assert snapshot.main() == 0
+
+    assert "quality_warnings=1" in caplog.text
