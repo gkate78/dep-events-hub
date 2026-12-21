@@ -12,7 +12,7 @@ DEP runs DataMasters, AI Study Group, Open Track and other event series on Meetu
 |---|---|
 | Data | 114 past events (Oct 2023 – Dec 2026), 5,574 RSVPs, 6,372 members, 35 named speakers, 8 series (live data, 18 Dec 2026) |
 | Stack | Python 3.11, Streamlit, pandas, Plotly, SQLite, Docker, Dokploy, GitHub Actions |
-| Size | ~6,400 lines of application code, 249 automated tests, 50 pull requests, built Mar–Dec 2026 |
+| Size | ~6,400 lines of application code, 263 automated tests, 50 pull requests, built Mar–Dec 2026 |
 | Quality gates | ruff, black, mypy and pytest on every push and pull request |
 
 ## Chapters

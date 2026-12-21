@@ -63,7 +63,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 from streamlit.errors import StreamlitSecretNotFoundError
 
-from . import insights, member_estimates, notifications, sponsors
+from . import data_quality, insights, member_estimates, notifications, sponsors
 from .bookings import (
     DEFAULT_EVENT_DURATION_MINUTES,
     DEP_EVENT_TZ,
@@ -1888,6 +1888,20 @@ def load_snapshot():
     }
 
 
+def check_data_quality(df_up, df_past, member_count) -> list[data_quality.Issue]:
+    """Check a live fetch against the saved snapshot and log what is wrong."""
+    try:
+        previous = load_snapshot()
+    except Exception as e:
+        logger.warning("Unable to load the saved snapshot for comparison: %s", e)
+        previous = None
+    issues = data_quality.check_refresh(df_up, df_past, member_count, previous)
+    for issue in issues:
+        log = logger.error if issue.level == data_quality.ERROR else logger.warning
+        log("Data quality %s: %s", issue.level, issue.message)
+    return issues
+
+
 @st.cache_data(ttl=DATA_TTL_SECONDS, show_spinner=False)
 def get_dashboard_data(urlname):
     overrides = load_speaker_overrides(SPEAKER_OVERRIDES_PATH)
@@ -1900,10 +1914,14 @@ def get_dashboard_data(urlname):
         member_count = (
             group_node(member_data).get("stats", {}).get("memberCounts", {}).get("all", 0)
         )
-        try:
-            save_snapshot(df_up, df_past, member_count)
-        except Exception as snapshot_error:
-            logger.warning("Snapshot save failed: %s", snapshot_error)
+        quality_issues = check_data_quality(df_up, df_past, member_count)
+        if data_quality.has_errors(quality_issues):
+            logger.error("Snapshot not saved: the fetched data failed its quality checks.")
+        else:
+            try:
+                save_snapshot(df_up, df_past, member_count)
+            except Exception as snapshot_error:
+                logger.warning("Snapshot save failed: %s", snapshot_error)
         return {
             "df_up": df_up,
             "df_past": df_past,
@@ -1911,6 +1929,7 @@ def get_dashboard_data(urlname):
             "source": "Live API",
             "saved_at": pd.Timestamp.utcnow().isoformat(),
             "override_count": override_count,
+            "quality_issues": quality_issues,
         }
     except Exception as e:
         snapshot = load_snapshot()

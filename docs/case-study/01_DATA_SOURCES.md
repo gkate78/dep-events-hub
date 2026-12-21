@@ -41,6 +41,7 @@
 | No historical member counts | Meetup only exposes today's total | Daily recording from launch; earlier months estimated from join dates and drawn as lighter bars |
 | Estimates overcount departures | Join dates don't include people who left | Estimates are labelled as estimates; recorded counts always replace them |
 | Upcoming events from later years were dropped | A January event hidden in December | Fixed (#10) with a regression test |
+| A bad or incomplete fetch | Meetup returns 100 of 114 past events, or rows without an ID or date | Checked before saving (`data_quality.py`): errors keep the last good snapshot and fail the daily refresh; missing RSVP counts or a member drop over 5% are logged as warnings |
 | Empty data | A month with no events, or no upcoming events at all | Every chart and takeaway has an empty state; the Events page opens on Past when nothing is upcoming (#49) |
 
 ## Privacy

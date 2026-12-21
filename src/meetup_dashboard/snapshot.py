@@ -7,14 +7,17 @@ the mounted SQLite files. It saves a snapshot via the configured
 `SNAPSHOT_BACKEND`, and with a SQLite `SNAPSHOT_PATH` it also records the day's
 member count.
 
-Exits with status 1 when the live Meetup API could not be read, so the
-scheduler shows the run as failed instead of silently reusing old data.
+Exits with status 1 when the live Meetup API could not be read, or when the
+fetched data failed its quality checks (see `data_quality`) and the last good
+snapshot was kept, so the scheduler shows the run as failed instead of
+silently reusing old data. Quality warnings are logged and the run succeeds.
 """
 
 import logging
 import sys
 
 from .app import URLNAME, get_dashboard_data
+from .data_quality import ERROR, has_errors
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("fetch_snapshot")
@@ -38,8 +41,18 @@ def main() -> int:
         )
         return 1
 
+    issues = dashboard.get("quality_issues", [])
+    if has_errors(issues):
+        logger.error(
+            "Snapshot not refreshed: %d data quality error(s); kept the last good snapshot.",
+            sum(issue.level == ERROR for issue in issues),
+        )
+        return 1
+
     logger.info(
-        "Snapshot fetch complete. source=%s saved_at=%s members=%s past=%s upcoming=%s",
+        "Snapshot fetch complete. quality_warnings=%s "
+        "source=%s saved_at=%s members=%s past=%s upcoming=%s",
+        len(issues),
         source,
         dashboard.get("saved_at"),
         dashboard.get("member_count"),
