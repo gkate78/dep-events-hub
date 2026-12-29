@@ -5,9 +5,9 @@ import pandas as pd
 import pytest
 from pages_harness import event, page_text, run_page
 
-from meetup_dashboard import app as dashboard
+from dep_events_hub import app as dashboard
 
-PAGE = "views/07_Booking_Calendar.py"
+PAGE = "views/02_Booking_Calendar.py"
 
 
 @pytest.fixture

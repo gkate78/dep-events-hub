@@ -29,7 +29,7 @@ def _links(at):
 
 
 def test_home_explains_the_hub_and_its_series(series_events):
-    at = run_page("meetup.py")
+    at = run_page("streamlit_app.py")
 
     text = page_text(at)
     assert "Every DEP event, in one place" in text
@@ -46,7 +46,7 @@ def test_home_explains_the_hub_and_its_series(series_events):
 
 
 def test_home_lists_the_next_events_soonest_first(series_events):
-    at = run_page("meetup.py")
+    at = run_page("streamlit_app.py")
 
     # "Up next" rows are the only lines linking an event after a bold date.
     rows = [md.value for md in at.markdown if md.value.startswith("**") and "<a href" in md.value]
@@ -63,13 +63,13 @@ def test_home_says_when_nothing_is_scheduled(offline_dashboard):
         past=[event("100", "Viz | DataMasters Episode 22", now - timedelta(days=40), **ATTENDED)],
     )
 
-    at = run_page("meetup.py")
+    at = run_page("streamlit_app.py")
 
     assert any("No upcoming events are posted yet" in info.value for info in at.info)
 
 
 def test_events_page_opens_on_the_series_in_the_link(series_events):
-    at = run_page("views/01_Meetup_Events.py", query_params={"series": "datamasters"})
+    at = run_page("views/01_Events.py", query_params={"series": "datamasters"})
 
     assert at.selectbox(key="events_series").value == "DataMasters"
     upcoming_tab, past_tab = at.tabs[0], at.tabs[1]
@@ -93,7 +93,7 @@ def test_up_next_shows_each_events_format(offline_dashboard, online, label):
         past=[event("100", "Last Meetup", now - timedelta(days=30), **ATTENDED)],
     )
 
-    at = run_page("meetup.py")
+    at = run_page("streamlit_app.py")
 
     rows = [md.value for md in at.markdown if md.value.startswith("**") and "<a href" in md.value]
     assert len(rows) == 1
@@ -101,7 +101,7 @@ def test_up_next_shows_each_events_format(offline_dashboard, online, label):
 
 
 def test_home_leads_with_recent_highlights(series_events):
-    at = run_page("meetup.py")
+    at = run_page("streamlit_app.py")
 
     headers = [header.value for header in at.subheader]
     assert headers.index("Lately at DEP") < headers.index("Why a hub?")
@@ -115,7 +115,7 @@ def test_home_leads_with_recent_highlights(series_events):
 def test_home_skips_highlights_without_past_events(offline_dashboard):
     offline_dashboard(upcoming=[], past=[])
 
-    at = run_page("meetup.py")
+    at = run_page("streamlit_app.py")
 
     assert not at.exception
     assert "Lately at DEP" not in [header.value for header in at.subheader]

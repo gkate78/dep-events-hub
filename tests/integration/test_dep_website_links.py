@@ -18,7 +18,7 @@ def html_blocks(at) -> list[str]:
     return [md.value for md in at.markdown]
 
 
-@pytest.mark.parametrize("page", ["meetup.py", "views/01_Meetup_Events.py"])
+@pytest.mark.parametrize("page", ["streamlit_app.py", "views/01_Events.py"])
 def test_header_logo_links_to_the_dep_website(site, page):
     logos = [html for html in html_blocks(run_page(page)) if 'class="header-logo"' in html]
 
@@ -27,7 +27,7 @@ def test_header_logo_links_to_the_dep_website(site, page):
     assert 'alt="Data Engineering Pilipinas website (opens in a new tab)"' in logos[0]
 
 
-@pytest.mark.parametrize("page", ["meetup.py", "views/01_Meetup_Events.py"])
+@pytest.mark.parametrize("page", ["streamlit_app.py", "views/01_Events.py"])
 def test_footer_names_dep_with_a_link_to_its_website(site, page):
     footers = [html for html in html_blocks(run_page(page)) if 'class="footer-text"' in html]
 

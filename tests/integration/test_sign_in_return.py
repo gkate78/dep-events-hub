@@ -9,10 +9,10 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from pages_harness import event, run_page
 
-from meetup_dashboard import app as dashboard
+from dep_events_hub import app as dashboard
 
-# The app starts from meetup.py, which shows Home; page paths resolve from there.
-HOME = "meetup.py"
+# The app starts from streamlit_app.py, which shows Home; page paths resolve from there.
+HOME = "streamlit_app.py"
 
 
 @pytest.fixture
@@ -37,7 +37,7 @@ def cookie_scripts(scripts, value):
 def test_feedback_sign_in_remembers_the_page(site):
     state, scripts = site
 
-    at = run_page("views/06_Feedback.py")
+    at = run_page("views/03_Feedback.py")
 
     assert any(button.label == "Sign in with Google to rate" for button in at.button)
     remembered = cookie_scripts(scripts, "feedback")
@@ -82,7 +82,7 @@ def test_cookie_is_cleared_after_arriving(site):
     state, scripts = site
     state.update(signed_in=True, cookie="feedback")
 
-    run_page("views/06_Feedback.py")
+    run_page("views/03_Feedback.py")
 
     cleared = cookie_scripts(scripts, "")
     assert cleared and "Max-Age=0" in cleared[0]

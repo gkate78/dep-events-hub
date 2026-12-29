@@ -5,8 +5,8 @@ import logging
 import pandas as pd
 import pytest
 
-from meetup_dashboard import snapshot
-from meetup_dashboard.data_quality import ERROR, WARNING, Issue
+from dep_events_hub import snapshot
+from dep_events_hub.data_quality import ERROR, WARNING, Issue
 
 
 def dashboard(source):

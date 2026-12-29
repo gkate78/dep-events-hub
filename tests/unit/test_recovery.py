@@ -1,7 +1,7 @@
 import sqlite3
 from datetime import UTC, datetime
 
-from meetup_dashboard.recovery import create_backup, restore_backup, upload_backup_to_s3
+from dep_events_hub.recovery import create_backup, restore_backup, upload_backup_to_s3
 
 
 def test_runtime_backup_and_restore_preserves_sqlite_and_csv_data(tmp_path):
@@ -51,7 +51,7 @@ def test_backup_retention_keeps_the_requested_number_of_archives(tmp_path, monke
             return datetime(2099, 1, 2, tzinfo=UTC)
 
     monkeypatch.setattr(
-        "meetup_dashboard.recovery.datetime",
+        "dep_events_hub.recovery.datetime",
         FixedDateTime,
     )
     second = create_backup(runtime_files, backup_dir, retain=1)

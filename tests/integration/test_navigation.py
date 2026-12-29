@@ -21,9 +21,9 @@ FILE_PAGE_URLS = {
 def _record_pages():
     import streamlit as st
 
-    import meetup
+    import streamlit_app
 
-    st.session_state["pages"] = [(page.title, page.url_path) for page in meetup.site_pages()]
+    st.session_state["pages"] = [(page.title, page.url_path) for page in streamlit_app.site_pages()]
 
 
 def test_file_pages_keep_their_url_paths(offline_dashboard):
@@ -43,7 +43,7 @@ def test_home_runs_under_top_navigation_with_dep_header(offline_dashboard):
         past=[event("100", "Recent Meetup", now - timedelta(days=30), **{"No. of Attendees": 40})],
     )
 
-    at = run_page("meetup.py")
+    at = run_page("streamlit_app.py")
 
     text = page_text(at)
     assert ("DEP Events Hub", "", "") in _header_links(at)
@@ -59,8 +59,8 @@ def test_navigation_opens_the_booking_calendar(offline_dashboard):
         past=[event("100", "Recent Meetup", now - timedelta(days=30), **{"No. of Attendees": 40})],
     )
 
-    at = run_page("meetup.py")
-    at.switch_page("views/07_Booking_Calendar.py").run()
+    at = run_page("streamlit_app.py")
+    at.switch_page("views/02_Booking_Calendar.py").run()
 
     assert not at.exception, [item.value for item in at.exception]
     assert at.session_state["DEP_PAGE"] == "calendar"
@@ -87,7 +87,7 @@ def test_header_menu_lists_every_page_as_text_links(offline_dashboard):
         past=[event("100", "Recent Meetup", now - timedelta(days=30), **{"No. of Attendees": 40})],
     )
 
-    at = run_page("meetup.py")
+    at = run_page("streamlit_app.py")
 
     title, *menu = _header_links(at)[: len(HEADER_MENU) + 1]
     # The site title is the link home, so Home is not repeated in the menu.
@@ -103,7 +103,7 @@ def test_pages_run_on_their_own_leave_the_menu_out(offline_dashboard):
         past=[event("100", "Recent Meetup", now - timedelta(days=30), **{"No. of Attendees": 40})],
     )
 
-    at = run_page("views/07_Booking_Calendar.py")
+    at = run_page("views/02_Booking_Calendar.py")
 
     assert "DEP Events Hub" in page_text(at)
     assert "Events" not in [label for label, _, _ in _header_links(at)]
@@ -116,4 +116,4 @@ def test_page_files_are_not_in_a_pages_directory():
     from pages_harness import ROOT_DIR
 
     assert not (ROOT_DIR / "pages").exists()
-    assert (ROOT_DIR / "views" / "07_Booking_Calendar.py").exists()
+    assert (ROOT_DIR / "views" / "02_Booking_Calendar.py").exists()

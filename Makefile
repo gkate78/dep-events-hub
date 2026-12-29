@@ -24,7 +24,7 @@ check:
 	$(PYTEST) -q
 
 run:
-	streamlit run meetup.py --server.address 0.0.0.0 --server.port $${PORT:-8501}
+	streamlit run streamlit_app.py --server.address 0.0.0.0 --server.port $${PORT:-8501}
 
 compose:
 	$(DOCKER_COMPOSE) up --build

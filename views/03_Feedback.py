@@ -2,9 +2,9 @@ import os
 
 import streamlit as st
 
-import meetup
+import streamlit_app
 
 os.environ["DEP_PAGE"] = "feedback"
 st.session_state["DEP_PAGE"] = "feedback"
 
-meetup.main()
+streamlit_app.main()

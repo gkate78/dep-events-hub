@@ -1,7 +1,7 @@
 import pytest
 
-from meetup_dashboard import notifications
-from meetup_dashboard.notifications import (
+from dep_events_hub import notifications
+from dep_events_hub.notifications import (
     Email,
     EmailSettings,
     booking_status_email,

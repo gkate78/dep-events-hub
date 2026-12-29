@@ -1,7 +1,7 @@
 import pandas as pd
 
-from meetup_dashboard.app import format_event_mode, format_yes_no, speaker_events
-from meetup_dashboard.metrics import (
+from dep_events_hub.app import format_event_mode, format_yes_no, speaker_events
+from dep_events_hub.metrics import (
     build_sparkline,
     build_speaker_leaderboard,
     compute_pulse,

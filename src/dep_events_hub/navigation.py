@@ -19,6 +19,8 @@ NAV_ENABLED_KEY = "dep_nav_enabled"
 class NavPage:
     path: str
     title: str
+    # Set only where the address differs from the file name; None derives it from the file.
+    url_path: str | None = None
 
 
 @dataclass(frozen=True)
@@ -31,20 +33,21 @@ class NavGroup:
 HOME = NavPage("views/00_Home.py", "Home")
 
 NAV_ITEMS: tuple[NavPage | NavGroup, ...] = (
-    NavPage("views/01_Meetup_Events.py", "Events"),
-    NavPage("views/07_Booking_Calendar.py", "Booking Calendar"),
-    NavPage("views/06_Feedback.py", "Feedback"),
-    NavPage("views/03_Insights.py", "Insights"),
-    NavPage("views/09_Sponsor.py", "Sponsor"),
-    NavPage("views/08_Admin.py", "Admin"),
+    # Keeps the address it had as 01_Meetup_Events.py, which shared links use.
+    NavPage("views/01_Events.py", "Events", url_path="Meetup_Events"),
+    NavPage("views/02_Booking_Calendar.py", "Booking Calendar"),
+    NavPage("views/03_Feedback.py", "Feedback"),
+    NavPage("views/04_Insights.py", "Insights"),
+    NavPage("views/05_Sponsor.py", "Sponsor"),
+    NavPage("views/06_Admin.py", "Admin"),
 )
 
 # Pages merged into Insights. They stay registered so old links and bookmarks
 # (/KPI_Overview, /Analytics, /Speakers) still open, showing the Insights page.
 LEGACY_PAGES: tuple[NavPage, ...] = (
-    NavPage("views/02_KPI_Overview.py", "KPI Overview"),
-    NavPage("views/04_Analytics.py", "Analytics"),
-    NavPage("views/05_Speakers.py", "Speakers"),
+    NavPage("views/90_KPI_Overview.py", "KPI Overview"),
+    NavPage("views/91_Analytics.py", "Analytics"),
+    NavPage("views/92_Speakers.py", "Speakers"),
 )
 
 
