@@ -16,7 +16,7 @@ Streamlit analytics app for Data Engineering Pilipinas Meetup data, powered by M
 - Includes a community feedback page where attendees signed in with Google rate each past event once.
 - Includes a Booking Calendar page for the full DEP schedule and speaker booking requests, with popup booking form validation and preserved entries on invalid submit.
 - A Sponsor page (`/Sponsor`) where organisations signed in with Google offer to support an upcoming event, or any event: venue, food and drinks, prizes, swag, funding, or speakers and mentors. Moderators review the requests on the Admin page.
-- Uses resilient data loading with retries and snapshot fallback.
+- Opens from the last saved copy of the Meetup data and refreshes it in the background, so visitors don't wait for Meetup. Fetches retry, and a failed one keeps the saved copy.
 - Preserves raw speaker values for audit, separates co-speakers joined by commas/`and`/`&`, normalizes harmless formatting differences, and excludes missing placeholders (for example: `nan`, `none`, `null`, `-`) from ranking.
 
 ## Tech stack
@@ -142,7 +142,7 @@ Optional reliability/config knobs:
 - `REQUEST_READ_TIMEOUT` (default `30`)
 - `API_MAX_RETRIES` (default `4`)
 - `API_RETRY_BASE_SECONDS` (default `1.5`)
-- `DATA_TTL_SECONDS` (default `86400`)
+- `DATA_TTL_SECONDS` (default `86400`): how old the saved Meetup data may get before a visit refreshes it in the background
 
 Snapshot backend settings:
 - `SNAPSHOT_BACKEND=file|s3` (default `file`)
@@ -295,7 +295,7 @@ Each variable must match its mount path exactly. A path that isn't mounted still
 
 #### Daily data refresh
 
-The app fetches Meetup data itself when its 24-hour cache expires, but only when someone visits. A daily schedule keeps the snapshot fresh and records the member count every day, so every month on the Insights membership chart has a count, even in quiet months.
+Pages open from the saved snapshot. The app refreshes it from Meetup in the background on the first visit after a start, and when it is more than 24 hours old, but only when someone visits. A daily schedule keeps the snapshot fresh and records the member count every day, so every month on the Insights membership chart has a count, even in quiet months.
 
 In Dokploy, open the application's **Schedules** tab and add a schedule:
 
@@ -350,7 +350,7 @@ It takes about two minutes, mostly installing packages, and ends with `Wrote N m
 The export is mounted read-only and never copied into the repo. Keep it outside the repo and never commit it: it has names and member IDs.
 
 ### Health checks before go-live
-1. Launch app and verify `Data source: Live API` in the caption at the bottom of the page.
+1. Launch app and check the caption at the bottom of the page: `Data source: Meetup, saved copy` with a `Last refresh` less than a day old (`Live API` on the first visit, when nothing is saved yet).
 2. Temporarily remove token and confirm fallback works only when snapshot exists.
 3. Confirm event links open correctly and no table rendering breaks on special characters.
 4. Confirm charts render on desktop and mobile viewport.

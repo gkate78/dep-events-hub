@@ -88,7 +88,7 @@ erDiagram
 
 | Column | Type | Description | Rule / notes |
 |---|---|---|---|
-| `saved_at` | TEXT (ISO time) | When the fetch was saved | Shown in the footer when the app falls back to the snapshot |
+| `saved_at` | TEXT (ISO time) | When the fetch was saved | Shown in the footer as the last refresh; decides when a background refresh is due |
 | `member_count` | INTEGER | Group members at fetch time | |
 | `payload_json` | TEXT | Upcoming and past events as returned by Meetup | Only the latest row is read |
 

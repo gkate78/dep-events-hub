@@ -3,6 +3,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from pages_harness import event, page_text, run_page
 
+from dep_events_hub import app as dashboard
+
 ATTENDED = {"No. of Attendees": 30}
 
 
@@ -119,3 +121,19 @@ def test_home_skips_highlights_without_past_events(offline_dashboard):
 
     assert not at.exception
     assert "Lately at DEP" not in [header.value for header in at.subheader]
+
+
+def test_home_opens_from_saved_data_without_calling_meetup(offline_dashboard, monkeypatch):
+    now = datetime.now(UTC)
+    offline_dashboard(
+        upcoming=[],
+        past=[event("100", "Recent Meetup", now - timedelta(days=30), **{"No. of Attendees": 40})],
+    )
+    calls = []
+    monkeypatch.setattr(dashboard.requests, "post", lambda *args, **kwargs: calls.append(args))
+
+    at = run_page("streamlit_app.py")
+
+    assert calls == []
+    assert f"Data source: {dashboard.SAVED_SOURCE}" in " ".join(c.value for c in at.caption)
+    assert "live Meetup API is unavailable" not in " ".join(w.value for w in at.warning)

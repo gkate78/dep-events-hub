@@ -10,6 +10,7 @@ Each decision lists the options that were weighed, why the chosen one won for th
 | Data source | Meetup GraphQL API | Scraping; manual CSV exports | Official, stable fields, complete history, no manual step |
 | Transform engine | pandas | dbt + a warehouse | Hundreds of rows; a warehouse adds operations cost with no gain |
 | Storage | SQLite | CSV; Google Sheets; Postgres | Constraints and transactions with no server; safe online backup |
+| Page loading | Saved snapshot first, refresh in the background | Fetch from Meetup while the visitor waits | One visitor a day, and the first after each deploy, waited for the API |
 | Failure mode | Labelled snapshot fallback | Error page | Yesterday's numbers, clearly marked, beat nothing |
 | Refresh | Schedule inside the app container | GitHub Actions cron | Must write to the mounted production file |
 | Data quality | Checks before the snapshot is saved | No checks; a framework (Great Expectations) | A bad fetch must never overwrite the fallback; 11 checks need no framework |
@@ -62,8 +63,13 @@ Each decision lists the options that were weighed, why the chosen one won for th
 
 ### Labelled snapshot fallback, not an error page
 
-- **Why:** organizers would rather see yesterday's numbers marked as yesterday's than an error page. The footer always names the source ("Live API" or the snapshot's time).
+- **Why:** organizers would rather see yesterday's numbers marked as yesterday's than an error page. The footer always names the source and the time of the last refresh, and a warning appears when the data is over a day old and Meetup can't be reached.
 - **Cost accepted:** a visitor can see data up to a day old. The daily schedule keeps the snapshot from getting older than that.
+
+### Show the saved snapshot first, refresh in the background
+
+- **Why:** the first visitor after each deploy, and one a day after that, waited about 2 seconds for Meetup, or much longer when it was down and the retries ran. The snapshot is already on disk and checked, so pages open from it and a background thread refreshes it.
+- **Cost accepted:** the visitor who triggers a refresh sees the older data until they reload or click something. One refresh runs at a time, and attempts are at least 15 minutes apart. With nothing saved yet, the first visit still waits.
 
 ### Daily refresh inside the app container, not GitHub Actions
 
@@ -126,7 +132,7 @@ Each decision lists the options that were weighed, why the chosen one won for th
 - **Options:** no checks (trust the API); checks on the dashboard after loading; a tool such as Great Expectations; a small set of checks in pandas before the snapshot is saved.
 - **Choice:** `data_quality.py` runs on every live fetch. Errors (no past events, past events lost since the last snapshot, blank or duplicate IDs, unreadable dates, negative RSVPs) stop the save and fail the daily refresh. Warnings (missing RSVP counts, blank titles, a member drop over 5%) are logged and the data is saved.
 - **Why:** the snapshot is the fallback when Meetup is down, so a truncated page or a schema change must not overwrite it. Past events only disappear when an organiser deletes one, so comparing the count with the last snapshot catches an incomplete fetch that looks fine row by row. Eleven checks on two small tables don't justify a framework and its configuration.
-- **Cost accepted:** the thresholds (5% fewer past events, 5% fewer members) are judgement calls. Pages still show a failed fetch until the cache expires; only the snapshot is protected.
+- **Cost accepted:** the thresholds (5% fewer past events, 5% fewer members) are judgement calls. With a snapshot saved, a failed fetch never reaches the pages.
 - **When to choose differently:** with several sources or a warehouse, a declarative tool (dbt tests, Great Expectations) gives shared, documented checks.
 
 ### Reviewed aliases, not fuzzy matching

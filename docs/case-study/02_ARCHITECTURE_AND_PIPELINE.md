@@ -17,6 +17,8 @@ flowchart LR
     T3 --> P1[Home · Events<br/>· Insights]
 ```
 
+Pages read the saved snapshot, never the API directly, so they open without waiting for Meetup. A visit starts a refresh on a background thread when one is due: the first visit after a start, or a snapshot older than `DATA_TTL_SECONDS`.
+
 **Community workflows:** sign-in, the forms, moderation, email and backups.
 
 ```mermaid
@@ -121,7 +123,7 @@ python backup_runtime_data.py create      # checksummed archive of all four data
 
 | Symptom | Layer | First check |
 |---|---|---|
-| Footer says data is from a snapshot, not "Live API" | Extract | `MEETUP_TOKEN`, container network; logs show `API request failed with HTTP …` and retry times |
+| Footer says "Snapshot fallback" (the saved data is over a day old and the refresh failed) | Extract | `MEETUP_TOKEN`, container network; logs show `API request failed with HTTP …` and retry times |
 | Numbers are days old | Schedule | Dokploy Schedules tab: did `fetch_snapshot.py` exit 0? |
 | Refresh fails with "data quality error(s)" | Quality gate | The job log names each failed check; the last good snapshot is still served |
 | Membership chart has gaps | Load | `SELECT * FROM member_counts ORDER BY day DESC LIMIT 3` on `SNAPSHOT_PATH` |
