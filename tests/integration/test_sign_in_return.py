@@ -93,3 +93,45 @@ def test_cookie_is_cleared_after_arriving(site):
 
     cleared = cookie_scripts(scripts, "")
     assert cleared and "Max-Age=0" in cleared[0]
+
+
+def test_booking_sign_in_remembers_the_chosen_date(site):
+    _, scripts = site
+    day = (datetime.now(UTC) + timedelta(days=45)).date().isoformat()
+
+    run_page("views/02_Booking_Calendar.py", {"book": day})
+
+    assert cookie_scripts(scripts, f"calendar.{day}")
+
+
+def test_home_reopens_the_booking_form_on_the_chosen_date(site, monkeypatch):
+    state, _ = site
+    day = (datetime.now(UTC) + timedelta(days=45)).date().isoformat()
+    state.update(signed_in=True, cookie=f"calendar.{day}")
+    booker = {"key": "k", "email": "speaker@example.test", "name": "Ana Cruz"}
+    monkeypatch.setattr(dashboard, "current_booker", lambda: booker)
+
+    at = run_page(HOME)
+
+    assert at.session_state["DEP_PAGE"] == "calendar"
+    assert at.query_params["book"] == day
+    assert any(button.label == "Submit booking request" for button in at.button)
+
+
+@pytest.mark.parametrize("extra", ["", "x", "2027-13-45", '";alert(1)//'])
+def test_home_ignores_a_date_that_is_not_valid(site, extra):
+    state, _ = site
+    state.update(signed_in=True, cookie=f"calendar.{extra}")
+
+    at = run_page(HOME)
+
+    assert at.session_state["DEP_PAGE"] == "calendar"
+    assert "book" not in at.query_params
+
+
+def test_text_in_the_page_address_never_reaches_the_cookie_script(site):
+    _, scripts = site
+
+    run_page("views/02_Booking_Calendar.py", {"book": '";alert(1)//'})
+
+    assert not any("alert(1)" in script for script in scripts)
