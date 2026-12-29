@@ -18,7 +18,7 @@
 - **No central monitoring.** Failures show in logs, the Dokploy schedule status and the page footer, but nothing alerts anyone.
 - **Hard-coded thresholds.** ±15%, 3 events, 180 days and 8/10 events per weekday are constants, chosen by judgment and not tuned on data.
 - **Unused code.** `compute_pulse` is still in `metrics.py` with its tests, though no page uses it.
-- **Dependency hold.** Pillow is held below 13 because Streamlit requires it.
+- **Styling depends on Streamlit's page structure.** The booking dialog's scrolling and the header rely on element names and order that Streamlit can change, so each Streamlit upgrade needs a browser check.
 
 ## C. Future enhancements
 

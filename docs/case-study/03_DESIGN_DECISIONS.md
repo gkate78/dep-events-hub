@@ -211,4 +211,4 @@ Each decision lists the options that were weighed, why the chosen one won for th
 
 ### Dependency audits
 
-- `pip-audit` runs before dependency changes. Known-vulnerable packages were updated in #31. One update (Pillow 13) is deliberately held back because Streamlit requires `pillow<13`. The real exposure was written down instead of forcing the upgrade.
+- `pip-audit` runs before dependency changes. Known-vulnerable packages were updated in #31. Pillow 13 was held back while Streamlit required `pillow<13`, with the real exposure written down instead of forcing the upgrade, and followed once Streamlit allowed it.
