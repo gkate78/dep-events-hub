@@ -9,6 +9,7 @@ import shutil
 import sqlite3
 import tarfile
 import tempfile
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -52,8 +53,34 @@ def _copy_consistent(source: Path, destination: Path) -> None:
         shutil.copy2(source, destination)
         return
 
-    with sqlite3.connect(source) as source_db, sqlite3.connect(destination) as destination_db:
+    with (
+        closing(sqlite3.connect(source)) as source_db,
+        closing(sqlite3.connect(destination)) as destination_db,
+    ):
         source_db.backup(destination_db)
+
+
+def _restore_in_place(source: Path, destination: Path) -> None:
+    """Overwrite the contents of ``destination`` without replacing the file itself.
+
+    Production mounts each database as a single file, and Linux refuses to rename
+    over a mount point. SQLite's backup API also waits for the running app's locks.
+    """
+    if source.suffix.lower() not in SQLITE_EXTENSIONS:
+        shutil.copyfile(source, destination)
+        return
+
+    try:
+        _copy_consistent(source, destination)
+    except sqlite3.DatabaseError as error:
+        # SQLite won't write into a file too damaged to recognise, so empty it first.
+        code = getattr(error, "sqlite_errorcode", 0) & 0xFF
+        if code not in (sqlite3.SQLITE_NOTADB, sqlite3.SQLITE_CORRUPT):
+            raise
+        for suffix in ("-journal", "-wal", "-shm"):
+            destination.with_name(destination.name + suffix).unlink(missing_ok=True)
+        os.truncate(destination, 0)
+        _copy_consistent(source, destination)
 
 
 def create_backup(runtime_files: dict[str, Path], backup_dir: Path, retain: int = 14) -> Path:
@@ -122,7 +149,11 @@ def upload_backup_to_s3(
 
 
 def restore_backup(archive: Path, runtime_files: dict[str, Path]) -> list[Path]:
-    """Verify and atomically restore an archive. Stop the app before calling it."""
+    """Verify a whole archive, then restore each file in place.
+
+    Nothing is written unless every file passes its checksum. Restart the app
+    afterwards, because it keeps some data in memory.
+    """
     if not archive.is_file():
         raise FileNotFoundError(archive)
 
@@ -149,17 +180,16 @@ def restore_backup(archive: Path, runtime_files: dict[str, Path]) -> list[Path]:
         if manifest.get("format") != 1 or not isinstance(manifest.get("files"), list):
             raise ValueError("backup archive has an invalid manifest")
 
-        restored = []
+        verified = []
         for item in manifest["files"]:
             name = item.get("name")
             source = temp_dir / str(name)
             key = next((key for key in runtime_files if str(name).startswith(f"{key}.")), None)
             if key is None or not source.is_file() or _sha256(source) != item.get("sha256"):
                 raise ValueError("backup archive failed integrity verification")
-            destination = runtime_files[key]
+            verified.append((source, runtime_files[key]))
+
+        for source, destination in verified:
             destination.parent.mkdir(parents=True, exist_ok=True)
-            temporary_destination = destination.with_name(f".{destination.name}.restore")
-            shutil.copy2(source, temporary_destination)
-            os.replace(temporary_destination, destination)
-            restored.append(destination)
-    return restored
+            _restore_in_place(source, destination)
+    return [destination for _, destination in verified]

@@ -315,6 +315,20 @@ To check it, run the schedule once by hand (or run the command in the container 
 python -c "import sqlite3, os; print(sqlite3.connect(os.environ['SNAPSHOT_PATH']).execute('SELECT * FROM member_counts ORDER BY day DESC LIMIT 3').fetchall())"
 ```
 
+#### Daily backup
+
+Add a **Volume Mount** (for example volume `dep-events-hub-backups`) at `/data/backups/meetup` and deploy, so backups survive the next deploy. Then add a second schedule:
+
+| Field | Value |
+|---|---|
+| Task name | `Daily backup` |
+| Schedule | `30 22 * * *` (22:30 UTC, after the refresh) |
+| Shell | `sh` |
+| Command | `cd /app && grep /data/backups/meetup /proc/mounts && python backup_runtime_data.py create --backup-dir /data/backups/meetup` |
+| Enabled | On |
+
+The `grep` makes the run fail when the volume isn't mounted, instead of saving a backup that the next deploy deletes. A good run logs `Created verified backup: ...`. The newest 14 are kept. They contain names and email addresses, so keep them private. To restore one, follow the [recovery runbook](docs/recovery_runbook.md).
+
 To check the mounts from the container terminal:
 
 ```sh

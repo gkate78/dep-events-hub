@@ -62,7 +62,7 @@ The problems that took real effort: how each was found, what fixed it, and what 
 
 ### Backups are only real if you can restore them
 
-**Fix:** `backup_runtime_data.py` copies each SQLite database through SQLite's online backup API (safe while the app writes), archives them with SHA-256 checksums, keeps 14, and can upload to S3 with encryption. The runbook covers restoring, including a limitation found while writing it: Docker can't rename a file over a single-file bind mount, so production restores copy in place on the host.
+**Fix:** `backup_runtime_data.py` copies each SQLite database through SQLite's online backup API (safe while the app writes), archives them with SHA-256 checksums, keeps 14, and can upload to S3 with encryption. The first restore renamed a new file over each database, which Linux refuses when that file is itself a bind mount, as in production. Restores now check the whole archive first, then overwrite each database in place.
 
 **Learning:** copying a live SQLite file can capture it mid-write. A backup you've never restored is only a hope.
 
