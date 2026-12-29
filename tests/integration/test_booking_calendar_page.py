@@ -1,5 +1,5 @@
 import sqlite3
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
 import pandas as pd
 import pytest
@@ -131,6 +131,79 @@ def test_list_view_says_when_a_month_has_no_events(booking_date):
     at.segmented_control(key="calendar_view").set_value("List").run()
 
     assert "No events this month." in [i.value for i in at.info]
+
+
+# --- No bookings in the past ---
+
+
+@pytest.fixture
+def manila_clock(booking_date, monkeypatch):
+    """Set the app's clock, given as Manila time."""
+
+    def set_clock(moment):
+        now = pd.Timestamp(moment, tz="Asia/Manila")
+        monkeypatch.setattr(dashboard, "event_now", lambda: now)
+
+    return set_clock
+
+
+def test_a_link_to_a_past_date_shows_a_message_instead_of_the_form(booking_date):
+    at = run_page(PAGE, {"book": "2020-01-01"})
+
+    assert "That date has passed. Please choose a green date." in [w.value for w in at.warning]
+    assert not any(button.label == "Submit booking request" for button in at.button)
+
+
+def test_early_morning_in_manila_does_not_offer_yesterday(manila_clock):
+    # 07:00 on March 10 in Manila is still March 9 in UTC, the server's time zone.
+    manila_clock("2027-03-10 07:00")
+
+    at = run_page(PAGE, {"book": "2027-03-10"})
+    assert at.date_input[0].min == date(2027, 3, 10)
+
+    at = run_page(PAGE, {"book": "2027-03-09"})
+    assert not any(button.label == "Submit booking request" for button in at.button)
+
+
+def test_a_time_already_past_today_is_refused(manila_clock):
+    manila_clock("2027-03-10 19:30")
+    day = "2027-03-10"
+    at = run_page(PAGE, {"book": day})
+    key = form_key(day)
+    at.text_input(key=f"{key}_speaker").input("Test Speaker")
+    at.text_input(key=f"{key}_email").input("speaker@example.test")
+    at.text_input(key=f"{key}_title").input("Test Talk")
+
+    click(at, "Submit booking request")  # the form starts at 18:00
+
+    assert "That date and time have passed. Please choose a later one." in [
+        w.value for w in at.warning
+    ]
+    assert dashboard.load_event_bookings(dashboard.EVENT_BOOKINGS_PATH).empty
+
+    at.time_input(key=f"{key}_time").set_value(time(20, 0))
+    click(at, "Submit booking request")
+
+    assert saved_bookings() == [("Test Speaker", "Requested")]
+
+
+def test_a_form_left_open_past_midnight_cannot_book_yesterday(manila_clock):
+    manila_clock("2027-03-10 17:00")
+    day = "2027-03-10"
+    at = run_page(PAGE, {"book": day})
+    key = form_key(day)
+    at.text_input(key=f"{key}_speaker").input("Test Speaker")
+    at.text_input(key=f"{key}_email").input("speaker@example.test")
+    at.text_input(key=f"{key}_title").input("Test Talk")
+
+    manila_clock("2027-03-11 00:05")
+    click(at, "Submit booking request")
+
+    assert "That date and time have passed. Please choose a later one." in [
+        w.value for w in at.warning
+    ]
+    assert at.text_input(key=f"{key}_speaker").value == "Test Speaker"
+    assert dashboard.load_event_bookings(dashboard.EVENT_BOOKINGS_PATH).empty
 
 
 # --- Google sign-in for speakers ---

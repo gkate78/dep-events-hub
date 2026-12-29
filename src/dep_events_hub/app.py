@@ -997,6 +997,17 @@ def render_monthly_calendar(
     st.info("Use Month Grid view on the calendar page for interactive booking.")
 
 
+def event_now() -> pd.Timestamp:
+    """The current time where events happen. The server's own clock runs on UTC,
+    which is still on yesterday's date until 08:00 in Manila."""
+    return pd.Timestamp.now(tz=DEP_EVENT_TZ)
+
+
+def event_today() -> date:
+    today: date = event_now().date()
+    return today
+
+
 def _localize_to_event_tz(dt):
     if pd.isna(dt):
         return dt
@@ -1095,7 +1106,8 @@ def render_booking_request_form(events_df, default_date=None, form_key="booking_
                 "at once. You can request another slot after organizers respond."
             )
             return
-    default_day = default_date or date.today()
+    today = event_today()
+    default_day = default_date or today
     if isinstance(default_day, str):
         default_day = pd.to_datetime(default_date).date()
 
@@ -1128,7 +1140,9 @@ def render_booking_request_form(events_df, default_date=None, form_key="booking_
         booking_date = st.date_input(
             "Booking date",
             value=st.session_state.get(f"{form_key}_date", default_day),
-            min_value=date.today(),
+            # A form left open past midnight still holds yesterday's date, and a value
+            # below the minimum is an error. Submitting checks the time again.
+            min_value=min(today, default_day),
             key=f"{form_key}_date",
         )
         st.markdown(f"**Request a slot on {booking_date.strftime('%B %d, %Y')}**")
@@ -1183,7 +1197,9 @@ def render_booking_request_form(events_df, default_date=None, form_key="booking_
         else:
             requested_dt = pd.Timestamp.combine(booking_date, request_time)
             conflict = first_booking_conflict(bookings, requested_dt, int(duration_minutes))
-            if conflict is not None:
+            if _localize_to_event_tz(requested_dt) <= event_now():
+                st.warning("That date and time have passed. Please choose a later one.")
+            elif conflict is not None:
                 st.error(format_booking_conflict_message(conflict))
             else:
                 event_end = requested_dt + pd.Timedelta(minutes=int(duration_minutes))
@@ -1347,7 +1363,7 @@ def render_calendar_booking_grid(
         feedback_by_event = (
             fb.groupby("event_id", observed=True)["rating"].mean().round(1).to_dict()
         )
-    today = pd.Timestamp.now(tz=DEP_EVENT_TZ).date()
+    today = event_today()
     cal = calendar.Calendar(firstweekday=6)
     month_days = list(cal.monthdatescalendar(selected_year, selected_month))
     modal_date_raw = st.session_state.get("cal_modal_date")
@@ -2273,7 +2289,7 @@ def render_community_calendar_section(feedback_df, df_up, df_past, narrow_viewpo
         render_booking_section(booking_events)
         return
 
-    today = pd.Timestamp.now(tz=DEP_EVENT_TZ).date()
+    today = event_today()
     month_options = calendar_month_options(calendar_data["Date and Time"], today)
     this_month = str(pd.Period(today, freq="M"))
 
@@ -2345,6 +2361,10 @@ def render_booking_section(events_df):
 
     if not modal_date:
         st.warning("The selected booking date is invalid. Please choose another open date.")
+        return
+
+    if modal_date < event_today():
+        st.warning("That date has passed. Please choose a green date.")
         return
 
     st.markdown(f"### Booking request for {modal_date.strftime('%B %d, %Y')}")
