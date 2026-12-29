@@ -229,8 +229,10 @@ def current_booker() -> dict[str, str] | None:
 
 # Streamlit's st.login() always returns people to the home page ("/"), with no
 # setting to change it. To send them back to the page where they pressed
-# "Sign in", that page leaves a short-lived cookie naming itself (only the page
-# name, nothing about the user), and the home page follows it once after sign-in.
+# "Sign in", that page leaves a short-lived cookie naming itself, and the home page
+# follows it once after sign-in. The cookie holds only the page name, plus the
+# chosen date when they were booking a slot ("calendar.2027-01-15"), so the
+# booking form opens again. It says nothing about the user.
 SIGN_IN_RETURN_COOKIE = "dep_after_sign_in"
 SIGN_IN_RETURN_SECONDS = 600
 SIGN_IN_RETURN_PAGES = {
@@ -274,18 +276,34 @@ def _signed_in() -> bool:
     return _oidc_configured() and bool(st.user.to_dict().get("is_logged_in"))
 
 
-def remember_sign_in_page() -> None:
-    """Call where a Google sign-in button is shown, so sign-in returns here."""
+def remember_sign_in_page(booking_day: date | None = None) -> None:
+    """Call where a Google sign-in button is shown, so sign-in returns here.
+
+    ``booking_day`` also reopens the booking form on that date. It must be a real
+    date, never text from the page address: the value goes into a script.
+    """
     page = st.session_state.get("DEP_PAGE")
     if page in SIGN_IN_RETURN_PAGES:
-        _write_sign_in_return_cookie(page, SIGN_IN_RETURN_SECONDS)
+        value = f"{page}.{booking_day:%Y-%m-%d}" if booking_day else page
+        _write_sign_in_return_cookie(value, SIGN_IN_RETURN_SECONDS)
 
 
-def sign_in_return_page() -> str | None:
-    """The page to send a just-signed-in visitor back to, once per session."""
+def sign_in_return_page() -> tuple[str, dict[str, str]] | None:
+    """Where to send a just-signed-in visitor back to, once per session.
+
+    Returns the page and its query parameters. Visitors can edit the cookie, so an
+    unknown page is ignored and only a valid date is passed on.
+    """
     if st.session_state.get(_SIGN_IN_RETURNED_KEY) or not _signed_in():
         return None
-    return SIGN_IN_RETURN_PAGES.get(_sign_in_return_cookie() or "")
+    name, _, booking_day = (_sign_in_return_cookie() or "").partition(".")
+    page = SIGN_IN_RETURN_PAGES.get(name)
+    if page is None:
+        return None
+    try:
+        return page, {"book": date.fromisoformat(booking_day).isoformat()}
+    except ValueError:
+        return page, {}
 
 
 def forget_sign_in_page() -> None:
@@ -1052,7 +1070,7 @@ def _booking_requests_tooltip(bookings):
     return html.escape(" • ".join(lines))
 
 
-def _render_booking_sign_in(form_key: str) -> None:
+def _render_booking_sign_in(form_key: str, booking_day: date | None = None) -> None:
     """Shown instead of the booking form to visitors who are not signed in."""
     if not _oidc_configured():
         st.info(
@@ -1071,7 +1089,7 @@ def _render_booking_sign_in(form_key: str) -> None:
         "Sign in with Google to request a speaker slot. Organizers will reply to your "
         "Google email address."
     )
-    remember_sign_in_page()
+    remember_sign_in_page(booking_day)
     if st.button("Sign in with Google to book", key=f"{form_key}_sign_in"):
         st.login()
 
@@ -1082,7 +1100,7 @@ def render_booking_request_form(events_df, default_date=None, form_key="booking_
     on_behalf = is_moderator_authenticated()
     booker = current_booker()
     if not on_behalf and booker is None:
-        _render_booking_sign_in(form_key)
+        _render_booking_sign_in(form_key, default_date)
         return
 
     bookings = load_event_bookings(EVENT_BOOKINGS_PATH)
@@ -3367,10 +3385,11 @@ def main():
 
     # Sign-in lands on the home page; send the visitor back where they started.
     if st.session_state.get("DEP_PAGE") == "home":
-        return_page = sign_in_return_page()
-        if return_page:
+        return_to = sign_in_return_page()
+        if return_to:
+            page, query_params = return_to
             st.session_state[_SIGN_IN_RETURNED_KEY] = True
-            st.switch_page(return_page)
+            st.switch_page(page, query_params=query_params)
     else:
         forget_sign_in_page()
 
