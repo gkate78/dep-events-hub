@@ -234,11 +234,11 @@ def current_booker() -> dict[str, str] | None:
 SIGN_IN_RETURN_COOKIE = "dep_after_sign_in"
 SIGN_IN_RETURN_SECONDS = 600
 SIGN_IN_RETURN_PAGES = {
-    "events": "views/01_Meetup_Events.py",
-    "feedback": "views/06_Feedback.py",
-    "calendar": "views/07_Booking_Calendar.py",
-    "admin": "views/08_Admin.py",
-    "sponsor": "views/09_Sponsor.py",
+    "events": "views/01_Events.py",
+    "feedback": "views/03_Feedback.py",
+    "calendar": "views/02_Booking_Calendar.py",
+    "admin": "views/06_Admin.py",
+    "sponsor": "views/05_Sponsor.py",
 }
 _SIGN_IN_RETURNED_KEY = "dep_sign_in_returned"
 
@@ -2612,28 +2612,28 @@ DEP_WEBSITE_LINK_ATTRS = f'href="{DEP_WEBSITE_URL}" target="_blank" rel="noopene
 # What each page is for, shown on the landing page. Keep in step with NAV_ITEMS.
 HUB_SECTIONS: tuple[tuple[str, str, str], ...] = (
     (
-        "views/01_Meetup_Events.py",
+        "views/01_Events.py",
         "Events",
         "Every DEP event, upcoming and past, filterable by series, with links to Meetup.",
     ),
     (
-        "views/07_Booking_Calendar.py",
+        "views/02_Booking_Calendar.py",
         "Booking Calendar",
         "See which dates are open and request a speaking slot. Moderators review each request.",
     ),
     (
-        "views/06_Feedback.py",
+        "views/03_Feedback.py",
         "Feedback",
         "Rate the events you joined, once per event, after signing in with Google.",
     ),
     (
-        "views/03_Insights.py",
+        "views/04_Insights.py",
         "Insights",
         "How DEP is trending, which series are growing or fading, what draws a crowd "
         "and who's speaking.",
     ),
     (
-        "views/09_Sponsor.py",
+        "views/05_Sponsor.py",
         "Sponsor",
         "Offer a venue, food, prizes, swag, funding or mentors for an upcoming event.",
     ),
@@ -2680,7 +2680,7 @@ def render_home_highlights(df_past, speaker_aliases) -> None:
                 f'<div class="home-highlight-detail">{html.escape(item.detail)}</div>',
                 unsafe_allow_html=True,
             )
-    nav_link("views/03_Insights.py", "See all insights")
+    nav_link("views/04_Insights.py", "See all insights")
 
 
 def render_landing_page(df_up, df_past, member_count, speaker_aliases=None) -> None:
@@ -2702,10 +2702,10 @@ def render_landing_page(df_up, df_past, member_count, speaker_aliases=None) -> N
         unsafe_allow_html=True,
     )
     with st.container(key="landing_ctas", horizontal=True, gap="small"):
-        nav_link("views/01_Meetup_Events.py", "See all events")
-        nav_link("views/07_Booking_Calendar.py", "Offer a talk")
-        nav_link("views/06_Feedback.py", "Rate an event")
-        nav_link("views/09_Sponsor.py", "Sponsor an event")
+        nav_link("views/01_Events.py", "See all events")
+        nav_link("views/02_Booking_Calendar.py", "Offer a talk")
+        nav_link("views/03_Feedback.py", "Rate an event")
+        nav_link("views/05_Sponsor.py", "Sponsor an event")
 
     next_event = None
     if df_up is not None and not df_up.empty:
@@ -2773,7 +2773,7 @@ def render_landing_page(df_up, df_past, member_count, speaker_aliases=None) -> N
                         unsafe_allow_html=True,
                     )
                 nav_link(
-                    "views/01_Meetup_Events.py",
+                    "views/01_Events.py",
                     f"View {series.name} events",
                     query_params={"series": series.slug},
                 )

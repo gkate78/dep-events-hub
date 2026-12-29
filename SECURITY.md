@@ -72,7 +72,7 @@ echo "MEETUP_TOKEN='your-new-token-here'" > .env
 export MEETUP_TOKEN='your-new-token-here'
 
 # Test the app works
-streamlit run meetup.py
+streamlit run streamlit_app.py
 ```
 
 ### 3. Update Streamlit Cloud

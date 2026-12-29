@@ -2,8 +2,8 @@ import sqlite3
 
 import pandas as pd
 
-from meetup_dashboard import app as dashboard
-from meetup_dashboard.insights import member_growth_takeaway, monthly_members
+from dep_events_hub import app as dashboard
+from dep_events_hub.insights import member_growth_takeaway, monthly_members
 
 
 def test_one_row_per_manila_day_and_later_refresh_wins(tmp_path):

@@ -30,7 +30,7 @@ def two_years(offline_dashboard):
     )
 
 
-@pytest.mark.parametrize("page", ["views/03_Insights.py", "views/02_KPI_Overview.py"])
+@pytest.mark.parametrize("page", ["views/04_Insights.py", "views/90_KPI_Overview.py"])
 def test_insights_page_answers_its_questions(two_years, page):
     # /KPI_Overview, /Analytics and /Speakers now open the Insights page.
     at = run_page(page)
@@ -57,7 +57,7 @@ def test_insights_page_answers_its_questions(two_years, page):
 
 
 def test_insights_period_picker_changes_the_comparison(two_years):
-    at = run_page("views/03_Insights.py")
+    at = run_page("views/04_Insights.py")
     assert "in the last 12 months" in page_text(at)
 
     at.segmented_control(key="insights_window").set_value("Last 6 months").run()
@@ -69,34 +69,34 @@ def test_insights_period_picker_changes_the_comparison(two_years):
 def test_insights_page_with_no_past_events(offline_dashboard):
     offline_dashboard(upcoming=[], past=[])
 
-    at = run_page("views/03_Insights.py")
+    at = run_page("views/04_Insights.py")
 
     assert any("No past events yet" in info.value for info in at.info)
 
 
 def test_insights_charts_recorded_membership(two_years):
-    from meetup_dashboard import app as dashboard
+    from dep_events_hub import app as dashboard
 
     # Several days in one month count as that month's last value.
     dashboard.record_member_count(dashboard.SNAPSHOT_PATH, 6320, "2026-11-10T01:00:00+00:00")
     dashboard.record_member_count(dashboard.SNAPSHOT_PATH, 6346, "2026-11-30T01:00:00+00:00")
     dashboard.record_member_count(dashboard.SNAPSHOT_PATH, 6371, "2026-12-16T01:00:00+00:00")
 
-    at = run_page("views/03_Insights.py")
+    at = run_page("views/04_Insights.py")
 
     assert "6,371 members in December 2026, up 25 from November 2026." in page_text(at)
     assert "**Meetup members by month**" in page_text(at)
 
 
 def test_insights_shows_estimated_months_before_recorded_ones(two_years):
-    from meetup_dashboard import app as dashboard
-    from meetup_dashboard import member_estimates
+    from dep_events_hub import app as dashboard
+    from dep_events_hub import member_estimates
 
     with open(member_estimates.ESTIMATES_PATH, "w", encoding="utf-8") as f:
         f.write("day,member_count\n2026-09-30,6134\n2026-10-31,6180\n2026-11-30,6337\n")
     dashboard.record_member_count(dashboard.SNAPSHOT_PATH, 6371, "2026-12-16T01:00:00+00:00")
 
-    at = run_page("views/03_Insights.py")
+    at = run_page("views/04_Insights.py")
 
     text = page_text(at)
     assert "6,371 members in December 2026, up 34 from November 2026." in text
@@ -105,13 +105,13 @@ def test_insights_shows_estimated_months_before_recorded_ones(two_years):
 
 
 def test_insights_explains_membership_before_any_is_recorded(two_years):
-    at = run_page("views/03_Insights.py")
+    at = run_page("views/04_Insights.py")
 
     assert "monthly growth appears here once two months are recorded" in page_text(at)
 
 
 def test_speaker_directory_ranks_recent_speakers(two_years):
-    at = run_page("views/03_Insights.py")
+    at = run_page("views/04_Insights.py")
 
     text = page_text(at)
     assert "Top speakers, last 12 months" in text
@@ -123,7 +123,7 @@ def test_speaker_directory_ranks_recent_speakers(two_years):
 
 
 def test_speaker_cards_follow_the_period_picker(two_years):
-    at = run_page("views/03_Insights.py")
+    at = run_page("views/04_Insights.py")
 
     at.segmented_control(key="insights_window").set_value("Last 6 months").run()
 

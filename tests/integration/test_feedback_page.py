@@ -3,10 +3,10 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from pages_harness import event, run_page
 
-from meetup_dashboard import app as dashboard
-from meetup_dashboard.feedback import load_feedback
+from dep_events_hub import app as dashboard
+from dep_events_hub.feedback import load_feedback
 
-PAGE = "views/06_Feedback.py"
+PAGE = "views/03_Feedback.py"
 
 
 @pytest.fixture

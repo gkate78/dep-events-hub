@@ -1,6 +1,6 @@
 import pandas as pd
 
-from meetup_dashboard.app import MONTH_FILTER_OPTIONS, event_years, filter_events_by_period
+from dep_events_hub.app import MONTH_FILTER_OPTIONS, event_years, filter_events_by_period
 
 EVENTS = pd.DataFrame(
     {
@@ -40,7 +40,7 @@ def test_month_filter_options_map_names_to_month_numbers():
 
 
 def test_filter_events_by_period_can_keep_every_year():
-    from meetup_dashboard.app import ALL_YEARS
+    from dep_events_hub.app import ALL_YEARS
 
     assert filter_events_by_period(EVENTS, ALL_YEARS)["Event ID"].tolist() == ["1", "2", "3"]
     assert filter_events_by_period(EVENTS, ALL_YEARS, "March")["Event ID"].tolist() == ["1", "2"]
@@ -48,7 +48,7 @@ def test_filter_events_by_period_can_keep_every_year():
 
 def test_event_links_show_pipes_and_brackets_as_written():
     # Regression: Markdown escapes inside the HTML link showed as "\|" on the page.
-    from meetup_dashboard.app import format_event_link
+    from dep_events_hub.app import format_event_link
 
     link = format_event_link("🚀 Data Viz | DataMasters [Ep 22] <b>", "https://www.meetup.com/x/")
     assert ">Data Viz | DataMasters [Ep 22] &lt;b&gt;</a>" in link
@@ -58,7 +58,7 @@ def test_event_links_show_pipes_and_brackets_as_written():
 def test_calendar_month_options_cover_the_archive_and_a_year_ahead():
     from datetime import date
 
-    from meetup_dashboard.app import _format_calendar_month, calendar_month_options
+    from dep_events_hub.app import _format_calendar_month, calendar_month_options
 
     options = calendar_month_options(["2025-11-08T10:00:00+08:00"], date(2026, 12, 17))
 
@@ -72,7 +72,7 @@ def test_calendar_month_options_cover_the_archive_and_a_year_ahead():
 def test_calendar_month_options_without_events_start_this_month():
     from datetime import date
 
-    from meetup_dashboard.app import calendar_month_options
+    from dep_events_hub.app import calendar_month_options
 
     options = calendar_month_options([], date(2026, 12, 17))
 
@@ -81,7 +81,7 @@ def test_calendar_month_options_without_events_start_this_month():
 
 
 def test_compact_columns_skips_missing_columns():
-    from meetup_dashboard.app import compact_columns
+    from dep_events_hub.app import compact_columns
 
     df = pd.DataFrame({"Event Title": ["A"], "Date and Time": ["x"], "Feedback": ["f"]})
 

@@ -3,7 +3,7 @@ import sqlite3
 import pandas as pd
 import pytest
 
-from meetup_dashboard import bookings, sponsors
+from dep_events_hub import bookings, sponsors
 
 REQUEST = {
     "event_id": "300",

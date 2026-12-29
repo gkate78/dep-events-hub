@@ -4,7 +4,7 @@ import threading
 import pandas as pd
 import pytest
 
-from meetup_dashboard.feedback import (
+from dep_events_hub.feedback import (
     FeedbackStorageError,
     SaveResult,
     ensure_feedback_schema,

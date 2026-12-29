@@ -8,10 +8,10 @@ Streamlit analytics app for Data Engineering Pilipinas Meetup data, powered by M
 
 ## What this app does
 - Home is a landing page: what the hub is, "Lately at DEP" highlights from the last 6 months (RSVP trend, biggest recent crowd, the series on the move and new speakers, so older hits don't crowd out recent activity), the problem it solves, each event series with its next or latest event, and the next events.
-- Pulls upcoming and past events from Meetup GraphQL and groups them into series by title (DataMasters, AI Study Group, Open Track, DEB Learning Sessions, Data Presenters Online, Kumustahan & Tambayan, Community Meetups, Talks & Workshops); rules are in `src/meetup_dashboard/series.py`.
+- Pulls upcoming and past events from Meetup GraphQL and groups them into series by title (DataMasters, AI Study Group, Open Track, DEB Learning Sessions, Data Presenters Online, Kumustahan & Tambayan, Community Meetups, Talks & Workshops); rules are in `src/dep_events_hub/series.py`.
 - The Events page filters by series; `/Meetup_Events?series=<slug>` (e.g. `series=datamasters`) opens it filtered.
-- Insights page built around questions: how DEP is trending, which series are growing or fading, what draws a crowd, who is speaking and what attendees think, each compared with the previous 6 or 12 months and summed up in one sentence. Attendance figures are Meetup RSVP counts (people who said yes), so the app labels them RSVPs. Rankings follow the chosen period rather than all time, so old hits don't hide recent activity: the top events, the top speaker cards and the weekday chart (which uses the whole compared period, or all time when that has too few events per weekday). The speaker dropdown lists the latest talk first. Calculations are in `src/meetup_dashboard/insights.py`.
-- Records the Meetup member count once a day (Manila time) in the `member_counts` table of the snapshot database, and shows membership on Insights by month: each month's last count and the members gained or lost since the month before, from the second month recorded. Needs a SQLite `SNAPSHOT_PATH`, as in production. Months before the first recorded count are estimated from the join dates in Meetup's member export and shown as lighter bars. Only the monthly totals are committed (`src/meetup_dashboard/member_counts_estimated.csv`); see [Membership estimates](#membership-estimates) to refresh them from a new export.
+- Insights page built around questions: how DEP is trending, which series are growing or fading, what draws a crowd, who is speaking and what attendees think, each compared with the previous 6 or 12 months and summed up in one sentence. Attendance figures are Meetup RSVP counts (people who said yes), so the app labels them RSVPs. Rankings follow the chosen period rather than all time, so old hits don't hide recent activity: the top events, the top speaker cards and the weekday chart (which uses the whole compared period, or all time when that has too few events per weekday). The speaker dropdown lists the latest talk first. Calculations are in `src/dep_events_hub/insights.py`.
+- Records the Meetup member count once a day (Manila time) in the `member_counts` table of the snapshot database, and shows membership on Insights by month: each month's last count and the members gained or lost since the month before, from the second month recorded. Needs a SQLite `SNAPSHOT_PATH`, as in production. Months before the first recorded count are estimated from the join dates in Meetup's member export and shown as lighter bars. Only the monthly totals are committed (`src/dep_events_hub/member_counts_estimated.csv`); see [Membership estimates](#membership-estimates) to refresh them from a new export.
 - Provides a speaker dropdown with event details for each selected facilitator.
 - Includes a community feedback page where attendees signed in with Google rate each past event once.
 - Includes a Booking Calendar page for the full DEP schedule and speaker booking requests, with popup booking form validation and preserved entries on invalid submit.
@@ -64,7 +64,7 @@ make run
 Alternative local run with Streamlit directly:
 
 ```bash
-streamlit run meetup.py
+streamlit run streamlit_app.py
 ```
 
 The app is configured to render in light mode regardless of the device theme.
@@ -104,7 +104,7 @@ You can override the data cache TTL to reduce API calls during development or te
 
 ```bash
 source .venv/bin/activate
-DATA_TTL_SECONDS=86400 .venv/bin/python -m streamlit run meetup.py
+DATA_TTL_SECONDS=86400 .venv/bin/python -m streamlit run streamlit_app.py
 ```
 
 `fetch_snapshot.py` fetches the latest Meetup data and saves the snapshot, and with a SQLite `SNAPSHOT_PATH` it also records the day's member count for the Insights membership chart. It exits with status `1` when the live API could not be read, or when the fetched data fails its quality checks (no past events, fewer past events than the saved snapshot, blank or duplicate event IDs, unreadable dates, negative RSVPs). A failed check keeps the last good snapshot instead of overwriting it; smaller problems such as missing RSVP counts are logged as warnings. In production it runs daily on Dokploy (see [Daily data refresh](#daily-data-refresh)). It must run where `SNAPSHOT_PATH` is the mounted production file; a run on GitHub Actions or another machine writes to a copy that the app never reads.
@@ -201,7 +201,7 @@ Speaker identity aliases for accurate leaderboard totals:
 - Alias keys are matched after case, accent, punctuation, honorific, and credential normalization. Variants that are not approved aliases are deliberately kept separate—there is no fuzzy auto-merge.
 - The SQLite database is runtime data, so keep it on persistent storage at the path set by `SPEAKER_OVERRIDES_PATH` (see [Dokploy](#dokploy) for the production layout). It is intentionally not included in Git.
 
-Reviewed aliases are also committed in [`src/meetup_dashboard/speaker_aliases.csv`](src/meetup_dashboard/speaker_aliases.csv) (`speaker_id,canonical_name,alias`). The app always loads this file, so deployments without a persistent DB (such as Streamlit Community Cloud) still combine known name variants. Aliases in the runtime DB take precedence when both define the same name. Add new reviewed aliases to both the CSV and the production DB.
+Reviewed aliases are also committed in [`src/dep_events_hub/speaker_aliases.csv`](src/dep_events_hub/speaker_aliases.csv) (`speaker_id,canonical_name,alias`). The app always loads this file, so deployments without a persistent DB (such as Streamlit Community Cloud) still combine known name variants. Aliases in the runtime DB take precedence when both define the same name. Add new reviewed aliases to both the CSV and the production DB.
 
 To complete this in a deployment, make sure the runtime DB at `SPEAKER_OVERRIDES_PATH` is persisted and then populate it with canonical speaker records and approved aliases. The app creates the tables automatically and reads aliases on every page load, so new aliases appear after a browser refresh.
 
@@ -267,7 +267,7 @@ Booking emails:
 ## Deployment runbook
 ### Streamlit Community Cloud
 1. Push this folder to GitHub.
-2. In Streamlit Cloud, create app with main file: `meetup.py`.
+2. In Streamlit Cloud, create app with main file: `streamlit_app.py`.
 3. Add secret `MEETUP_TOKEN` in app settings.
 4. (Optional) Add env vars for S3 snapshot backend.
 
@@ -331,7 +331,7 @@ The runtime databases are intentionally ignored by Git and the Docker build cont
 
 ### Membership estimates
 
-The monthly totals in `src/meetup_dashboard/member_counts_estimated.csv` come from the "Joined Group on" dates in Meetup's member export (organizer tools, Members, Export). Recorded daily counts always replace them, so a refresh is only needed to improve the months before recording began.
+The monthly totals in `src/dep_events_hub/member_counts_estimated.csv` come from the "Joined Group on" dates in Meetup's member export (organizer tools, Members, Export). Recorded daily counts always replace them, so a refresh is only needed to improve the months before recording began.
 
 Run it on your own machine from the repo folder, not on Dokploy. It uses Docker with Python 3.11, the same version as CI and the deployed image, so no local Python setup is needed:
 
@@ -342,7 +342,7 @@ EXPORT=/mnt/c/Users/<you>/Downloads/group_members.csv   # path to the downloaded
 
 docker run --rm -v "$PWD":/app -v "$(dirname "$EXPORT")":/exports:ro -w /app \
   -u "$(id -u):$(id -g)" -e HOME=/tmp python:3.11-slim \
-  sh -c "pip install -q --user -r requirements.txt && PYTHONPATH=src python -m meetup_dashboard.member_estimates /exports/$(basename "$EXPORT")"
+  sh -c "pip install -q --user -r requirements.txt && PYTHONPATH=src python -m dep_events_hub.member_estimates /exports/$(basename "$EXPORT")"
 ```
 
 It takes about two minutes, mostly installing packages, and ends with `Wrote N months` and the last three totals. Warnings about `ScriptRunContext` or session state are harmless. Commit only `member_counts_estimated.csv`, open a PR, then Deploy.
@@ -389,7 +389,7 @@ For production backup storage, restore instructions, and recovery verification, 
 Every table and column is described in the [data model](docs/case-study/07_DATA_MODEL.md).
 
 ```text
-src/meetup_dashboard/
+src/dep_events_hub/
   ├── __init__.py
   ├── app.py                # Streamlit app UI + data loading
   ├── bookings.py           # Speaker booking persistence and conflict helpers
@@ -405,19 +405,19 @@ src/meetup_dashboard/
   ├── series.py             # Title rules that assign each event to a series
   ├── snapshot.py           # Snapshot refresh helper
   └── sponsors.py           # Sponsor requests, validation and statuses
-meetup.py                  # Root Streamlit entrypoint: registers the pages
+streamlit_app.py           # Root Streamlit entrypoint: registers the pages
 fetch_snapshot.py          # Daily job: refresh the snapshot and record the member count
 backup_runtime_data.py     # Create or restore a runtime-data backup
 views/00_Home.py           # Home page (served at /)
-views/01_Meetup_Events.py
-views/02_KPI_Overview.py   # Old URL, opens Insights
-views/03_Insights.py
-views/04_Analytics.py      # Old URL, opens Insights
-views/05_Speakers.py       # Old URL, opens Insights
-views/06_Feedback.py       # Dedicated Feedback page entrypoint
-views/07_Booking_Calendar.py # Dedicated Booking Calendar page entrypoint
-views/08_Admin.py          # Moderator page: bookings and sponsor requests
-views/09_Sponsor.py        # Sponsor offers for an event
+views/01_Events.py         # Events page (served at /Meetup_Events, so old links work)
+views/02_Booking_Calendar.py # Dedicated Booking Calendar page entrypoint
+views/03_Feedback.py       # Dedicated Feedback page entrypoint
+views/04_Insights.py
+views/05_Sponsor.py        # Sponsor offers for an event
+views/06_Admin.py          # Moderator page: bookings and sponsor requests
+views/90_KPI_Overview.py   # Old URL, opens Insights
+views/91_Analytics.py      # Old URL, opens Insights
+views/92_Speakers.py       # Old URL, opens Insights
 docs/
 tests/
 .github/workflows/ci.yml

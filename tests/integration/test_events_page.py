@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 from pages_harness import event, run_page
 
-EVENTS_PAGE = "views/01_Meetup_Events.py"
+EVENTS_PAGE = "views/01_Events.py"
 
 
 def opening_tab(at) -> str:
@@ -28,7 +28,7 @@ def test_upcoming_tab_lists_events_in_a_later_year(offline_dashboard):
     past_event = event("100", "Recent Meetup", now - timedelta(days=60), **{"No. of Attendees": 40})
     offline_dashboard(upcoming=[next_year_event], past=[past_event])
 
-    at = run_page("views/01_Meetup_Events.py")
+    at = run_page("views/01_Events.py")
 
     upcoming_tab, past_tab = at.tabs[0], at.tabs[1]
     assert any("Next Year Meetup" in md.value for md in upcoming_tab.markdown)
@@ -49,7 +49,7 @@ def test_past_tab_year_filter_defaults_to_latest_past_year(offline_dashboard):
     latest = event("102", "Latest Meetup", now - timedelta(days=30), **attended)
     offline_dashboard(upcoming=[], past=[older, latest])
 
-    at = run_page("views/01_Meetup_Events.py")
+    at = run_page("views/01_Events.py")
 
     year_filter = at.selectbox(key="events_year_All series")
     assert year_filter.label == "Filter year"

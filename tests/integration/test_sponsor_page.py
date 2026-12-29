@@ -5,11 +5,11 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from pages_harness import event, run_page
 
-from meetup_dashboard import app as dashboard
-from meetup_dashboard import sponsors
+from dep_events_hub import app as dashboard
+from dep_events_hub import sponsors
 
-PAGE = "views/09_Sponsor.py"
-ADMIN = "views/08_Admin.py"
+PAGE = "views/05_Sponsor.py"
+ADMIN = "views/06_Admin.py"
 SPONSOR = {"key": "sponsor-key", "email": "juan@example.test", "name": "Juan Dela Cruz"}
 key = dashboard.sponsor_field_key
 

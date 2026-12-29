@@ -1,8 +1,8 @@
 import pandas as pd
 import pytest
 
-from meetup_dashboard.app import ALL_SERIES, filter_events_by_series, series_overview
-from meetup_dashboard.series import BY_SLUG, SERIES, series_for_title
+from dep_events_hub.app import ALL_SERIES, filter_events_by_series, series_overview
+from dep_events_hub.series import BY_SLUG, SERIES, series_for_title
 
 
 @pytest.mark.parametrize(
@@ -82,6 +82,6 @@ def test_series_overview_counts_and_picks_next_and_latest():
 
 
 def test_deb_series_spells_out_data_engineering_bulacan():
-    from meetup_dashboard.series import BY_SLUG
+    from dep_events_hub.series import BY_SLUG
 
     assert "Data Engineering Bulacan" in BY_SLUG["deb-learning-sessions"].blurb

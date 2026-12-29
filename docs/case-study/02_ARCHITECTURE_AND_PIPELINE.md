@@ -61,11 +61,12 @@ It is a **medallion pipeline at small scale**: raw data is kept as it arrived, c
 ## Code layout
 
 ```text
-meetup.py                      # Entry point: registers pages with st.navigation
-views/00_Home.py … 09_Sponsor.py  # One thin file per page URL; old URLs redirect to Insights
+streamlit_app.py               # Entry point: registers pages with st.navigation
+views/00_Home.py … 06_Admin.py  # One thin file per page, in menu order
+views/90_… to 92_…             # Old URLs, open Insights
 fetch_snapshot.py              # Daily job: refresh snapshot + record member count (exit 1 on API or quality failure)
 backup_runtime_data.py         # create / restore checksummed backups
-src/meetup_dashboard/
+src/dep_events_hub/
   app.py            # Data loading, page rendering, forms
   data_quality.py   # Checks a fetch before it replaces the snapshot
   insights.py       # Pure analytics: windows, comparisons, statuses, takeaways
@@ -98,7 +99,7 @@ curl localhost:8501/_stcore/health   # → ok
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt -r requirements-dev.txt
-make run                      # streamlit run meetup.py
+make run                      # streamlit run streamlit_app.py
 ```
 
 **Quality gates (same as CI):**

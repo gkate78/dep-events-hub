@@ -6,9 +6,9 @@ import pytest
 from pages_harness import ROOT_DIR, event
 from streamlit.testing.v1 import AppTest
 
-from meetup_dashboard import app as dashboard
+from dep_events_hub import app as dashboard
 
-EVENTS_PAGE = "views/01_Meetup_Events.py"
+EVENTS_PAGE = "views/01_Events.py"
 
 IPHONE = (
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 "

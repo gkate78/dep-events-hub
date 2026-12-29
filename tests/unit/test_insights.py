@@ -1,8 +1,8 @@
 import pandas as pd
 import pytest
 
-from meetup_dashboard import insights as ins
-from meetup_dashboard.metrics import speaker_appearances
+from dep_events_hub import insights as ins
+from dep_events_hub.metrics import speaker_appearances
 
 NOW = "2026-12-16T12:00:00+08:00"
 

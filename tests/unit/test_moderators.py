@@ -1,4 +1,4 @@
-from meetup_dashboard.moderators import (
+from dep_events_hub.moderators import (
     PASSWORD_LOCKOUT_SECONDS,
     PASSWORD_MAX_ATTEMPTS,
     moderator_email,

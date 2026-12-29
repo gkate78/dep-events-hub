@@ -15,7 +15,7 @@ Regenerate the totals from a fresh export on your own machine; the README's
 environment with the requirements installed, from the repo folder (the package
 is not installed, so ``src`` goes on the path):
 
-    PYTHONPATH=src python -m meetup_dashboard.member_estimates path/to/group_members.csv
+    PYTHONPATH=src python -m dep_events_hub.member_estimates path/to/group_members.csv
 """
 
 from __future__ import annotations
@@ -89,7 +89,7 @@ def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if len(args) != 1:
         print(
-            "Usage: PYTHONPATH=src python -m meetup_dashboard.member_estimates "
+            "Usage: PYTHONPATH=src python -m dep_events_hub.member_estimates "
             "GROUP_MEMBERS_EXPORT.csv"
         )
         return 2

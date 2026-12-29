@@ -69,7 +69,7 @@ Set these environment variables (or Streamlit secrets):
 
 ```bash
 make check   # ruff, black --check, mypy and pytest, the same as CI
-make run     # streamlit run meetup.py
+make run     # streamlit run streamlit_app.py
 ```
 
 ## 📌 Notes

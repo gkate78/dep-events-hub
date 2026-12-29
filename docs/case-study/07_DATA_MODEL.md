@@ -131,7 +131,7 @@ erDiagram
 | `speaker_aliases.source` | TEXT | Where it came from (`Meetup`, `Manual review`) | |
 | `speaker_aliases.reviewed_at` | TEXT | When a person approved it | Only reviewed aliases merge; there is no fuzzy matching |
 
-The committed [`speaker_aliases.csv`](../../src/meetup_dashboard/speaker_aliases.csv) seeds the same aliases; the database wins when both define a name.
+The committed [`speaker_aliases.csv`](../../src/dep_events_hub/speaker_aliases.csv) seeds the same aliases; the database wins when both define a name.
 
 ### `event_bookings` (in `EVENT_BOOKINGS_PATH`)
 

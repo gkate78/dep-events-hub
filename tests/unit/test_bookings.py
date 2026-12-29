@@ -1,13 +1,13 @@
 from datetime import UTC, datetime
 
-from meetup_dashboard.app import (
+from dep_events_hub.app import (
     load_seed_speaker_aliases,
     load_snapshot,
     load_speaker_aliases,
     load_speaker_overrides,
     save_snapshot,
 )
-from meetup_dashboard.bookings import (
+from dep_events_hub.bookings import (
     booking_conflict_mask,
     first_booking_conflict,
     first_event_conflict_row,
@@ -85,7 +85,7 @@ def test_load_seed_speaker_aliases_missing_file_returns_empty(tmp_path):
 def test_repo_seed_aliases_merge_known_variants_only():
     import pandas as pd
 
-    from meetup_dashboard.metrics import build_speaker_leaderboard
+    from dep_events_hub.metrics import build_speaker_leaderboard
 
     aliases = load_seed_speaker_aliases()
     speakers = [
@@ -152,7 +152,7 @@ def test_snapshot_storage_roundtrip_sqlite(tmp_path):
     path = tmp_path / "meetup_snapshot.db"
     import pandas as pd
 
-    from meetup_dashboard import app as meetup_app
+    from dep_events_hub import app as meetup_app
 
     meetup_app.SNAPSHOT_PATH = str(path)
 

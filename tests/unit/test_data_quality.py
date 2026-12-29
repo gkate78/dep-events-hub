@@ -3,8 +3,8 @@
 import pandas as pd
 import pytest
 
-from meetup_dashboard import app as dashboard
-from meetup_dashboard.data_quality import ERROR, WARNING, check_refresh, has_errors
+from dep_events_hub import app as dashboard
+from dep_events_hub.data_quality import ERROR, WARNING, check_refresh, has_errors
 
 COLUMNS = [
     "Event ID",

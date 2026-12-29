@@ -3,9 +3,9 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from pages_harness import event, page_text, run_page
 
-from meetup_dashboard import app as dashboard
+from dep_events_hub import app as dashboard
 
-PAGE = "views/08_Admin.py"
+PAGE = "views/06_Admin.py"
 PASSWORD = "correct-horse-battery"
 
 
@@ -20,7 +20,7 @@ def dashboard_data(offline_dashboard):
 
 def test_pages_render_nothing_in_the_sidebar(dashboard_data):
     # Moderator sign-in moved from the sidebar to the Admin page.
-    for page in ("meetup.py", PAGE):
+    for page in ("streamlit_app.py", PAGE):
         at = run_page(page)
         assert len(at.sidebar.children) == 0, page
 

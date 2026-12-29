@@ -1,7 +1,7 @@
 import pandas as pd
 
-from meetup_dashboard import member_estimates as est
-from meetup_dashboard.insights import monthly_members
+from dep_events_hub import member_estimates as est
+from dep_events_hub.insights import monthly_members
 
 
 def export(*joined):

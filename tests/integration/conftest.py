@@ -15,8 +15,8 @@ import pytest
 import requests
 import streamlit as st
 
-from meetup_dashboard import app as dashboard
-from meetup_dashboard import member_estimates
+from dep_events_hub import app as dashboard
+from dep_events_hub import member_estimates
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 
@@ -32,7 +32,7 @@ def offline_dashboard(tmp_path, monkeypatch):
         raise requests.exceptions.ConnectionError("Meetup API disabled in tests")
 
     # `streamlit run` puts the entry script's directory on sys.path, which the
-    # pages rely on for `import meetup`; AppTest does not.
+    # pages rely on for `import streamlit_app`; AppTest does not.
     monkeypatch.syspath_prepend(str(ROOT_DIR))
     monkeypatch.setattr(dashboard.requests, "post", unreachable)
     monkeypatch.setattr(dashboard, "MAX_RETRIES", 1)
