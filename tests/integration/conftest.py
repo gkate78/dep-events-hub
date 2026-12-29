@@ -25,7 +25,7 @@ ROOT_DIR = Path(__file__).resolve().parents[2]
 def offline_dashboard(tmp_path, monkeypatch):
     """Isolate storage under ``tmp_path`` and block the Meetup API.
 
-    Returns a function that writes the snapshot the dashboard falls back to.
+    Returns a function that writes the snapshot the dashboard shows.
     """
 
     def unreachable(*args, **kwargs):
@@ -36,6 +36,8 @@ def offline_dashboard(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT_DIR))
     monkeypatch.setattr(dashboard.requests, "post", unreachable)
     monkeypatch.setattr(dashboard, "MAX_RETRIES", 1)
+    # A refresh thread could outlive its test and reach the real API.
+    monkeypatch.setattr(dashboard, "start_background_refresh", lambda urlname, saved_at: None)
     for setting, filename in {
         "SNAPSHOT_PATH": "meetup_snapshot.db",
         "FEEDBACK_DATA_PATH": "feedback.db",

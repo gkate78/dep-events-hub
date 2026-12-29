@@ -9,6 +9,7 @@ import sqlite3
 import threading
 import time as time_module
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from datetime import time as dt_time
 from typing import Any, cast
@@ -375,9 +376,14 @@ _page_value = (
 )
 PAGE_VIEW = str(_page_value or "").strip().lower()
 
-# How long to cache dashboard data (seconds). Increase to reduce API calls.
-# Default to 24 hours since the meetup data doesn't change frequently.
+# How old the saved Meetup data may get (seconds) before a visit refreshes it in the
+# background. Increase to reduce API calls. Default to 24 hours since the meetup data
+# doesn't change frequently.
 DATA_TTL_SECONDS = int(os.getenv("DATA_TTL_SECONDS", "86400"))
+# Shortest wait between two background refreshes, so a failing API isn't called on every visit.
+REFRESH_RETRY_SECONDS = 900
+# Shown in the footer when a page uses the saved data.
+SAVED_SOURCE = "Meetup, saved copy"
 
 logger = logging.getLogger("dep_meetup")
 if not logger.handlers:
@@ -1920,52 +1926,150 @@ def check_data_quality(df_up, df_past, member_count) -> list[data_quality.Issue]
     return issues
 
 
+def fetch_live_dashboard(urlname) -> dict[str, Any]:
+    """Fetch from Meetup and save the snapshot if the data passes its checks.
+
+    Raises when Meetup cannot be read.
+    """
+    overrides = load_speaker_overrides(SPEAKER_OVERRIDES_PATH)
+    df_up, df_past = load_data(urlname)
+    df_up = normalize_speaker_column(df_up)
+    df_past = normalize_speaker_column(df_past)
+    df_past, override_count = apply_missing_speaker_overrides(df_past, overrides)
+    member_data = gql_request(QUERY_MEMBERS, {"urlname": urlname})
+    member_count = group_node(member_data).get("stats", {}).get("memberCounts", {}).get("all", 0)
+    quality_issues = check_data_quality(df_up, df_past, member_count)
+    if data_quality.has_errors(quality_issues):
+        logger.error("Snapshot not saved: the fetched data failed its quality checks.")
+    else:
+        try:
+            save_snapshot(df_up, df_past, member_count)
+        except Exception as snapshot_error:
+            logger.warning("Snapshot save failed: %s", snapshot_error)
+    return {
+        "df_up": df_up,
+        "df_past": df_past,
+        "member_count": int(member_count or 0),
+        "source": "Live API",
+        "saved_at": pd.Timestamp.now(tz="UTC").isoformat(),
+        "override_count": override_count,
+        "quality_issues": quality_issues,
+    }
+
+
+def _snapshot_dashboard(snapshot, source) -> dict[str, Any]:
+    overrides = load_speaker_overrides(SPEAKER_OVERRIDES_PATH)
+    df_past, override_count = apply_missing_speaker_overrides(
+        normalize_speaker_column(snapshot["df_past"]), overrides
+    )
+    return {
+        "df_up": normalize_speaker_column(snapshot["df_up"]),
+        "df_past": df_past,
+        "member_count": snapshot["member_count"],
+        "source": source,
+        "saved_at": snapshot["saved_at"],
+        "override_count": override_count,
+    }
+
+
+# Short, so pages soon pick up a snapshot written by the daily job, which runs in
+# its own process.
+@st.cache_data(ttl=300, show_spinner=False)
+def _saved_dashboard() -> dict[str, Any] | None:
+    try:
+        snapshot = load_snapshot()
+    except Exception as e:
+        logger.warning("Unable to load the saved snapshot: %s", e)
+        return None
+    return _snapshot_dashboard(snapshot, SAVED_SOURCE) if snapshot else None
+
+
+@dataclass
+class _RefreshState:
+    """The background refresh of this server process, shared by every visitor."""
+
+    running: bool = False
+    attempted_at: float | None = None
+    failed: bool = False
+
+
+_refresh_state = _RefreshState()
+_refresh_lock = threading.Lock()
+
+
+def _age_seconds(saved_at) -> float:
+    saved = pd.to_datetime(saved_at, errors="coerce", utc=True)
+    if pd.isna(saved):
+        return float("inf")
+    return float((pd.Timestamp.now(tz="UTC") - saved).total_seconds())
+
+
+def _refresh_snapshot(urlname) -> None:
+    failed = True
+    try:
+        failed = data_quality.has_errors(fetch_live_dashboard(urlname)["quality_issues"])
+        _saved_dashboard.clear()
+    except Exception as e:
+        logger.warning("Background refresh failed; still showing the saved data: %s", e)
+    finally:
+        with _refresh_lock:
+            _refresh_state.running = False
+            _refresh_state.failed = failed
+
+
+def start_background_refresh(urlname, saved_at) -> threading.Thread | None:
+    """Refresh the snapshot without holding up the page, if it is due.
+
+    Due means the first visit after the server starts, a snapshot older than
+    ``DATA_TTL_SECONDS``, or a retry after a failed refresh. Attempts are at least
+    ``REFRESH_RETRY_SECONDS`` apart, and only one runs at a time.
+    """
+    age = _age_seconds(saved_at)
+    now = time_module.monotonic()
+    with _refresh_lock:
+        state = _refresh_state
+        if state.running or age < REFRESH_RETRY_SECONDS:
+            return None
+        if state.attempted_at is not None:
+            if now - state.attempted_at < REFRESH_RETRY_SECONDS:
+                return None
+            if not state.failed and age < DATA_TTL_SECONDS:
+                return None
+        state.running = True
+        state.attempted_at = now
+    thread = threading.Thread(
+        target=_refresh_snapshot, args=(urlname,), name="meetup-refresh", daemon=True
+    )
+    thread.start()
+    return thread
+
+
+def load_dashboard_data(urlname) -> dict[str, Any]:
+    """Return the saved Meetup data at once and refresh it in the background.
+
+    Only the very first visit, with nothing saved yet, waits for Meetup.
+    """
+    saved = _saved_dashboard()
+    if saved is None:
+        return cast(dict[str, Any], get_dashboard_data(urlname))
+    start_background_refresh(urlname, saved["saved_at"])
+    if _refresh_state.failed and _age_seconds(saved["saved_at"]) >= DATA_TTL_SECONDS:
+        saved["source"] = "Snapshot fallback"
+    return saved
+
+
 @st.cache_data(ttl=DATA_TTL_SECONDS, show_spinner=False)
 def get_dashboard_data(urlname):
-    overrides = load_speaker_overrides(SPEAKER_OVERRIDES_PATH)
+    """Fetch live data now, falling back to the snapshot. Used by the daily job."""
     try:
-        df_up, df_past = load_data(urlname)
-        df_up = normalize_speaker_column(df_up)
-        df_past = normalize_speaker_column(df_past)
-        df_past, override_count = apply_missing_speaker_overrides(df_past, overrides)
-        member_data = gql_request(QUERY_MEMBERS, {"urlname": urlname})
-        member_count = (
-            group_node(member_data).get("stats", {}).get("memberCounts", {}).get("all", 0)
-        )
-        quality_issues = check_data_quality(df_up, df_past, member_count)
-        if data_quality.has_errors(quality_issues):
-            logger.error("Snapshot not saved: the fetched data failed its quality checks.")
-        else:
-            try:
-                save_snapshot(df_up, df_past, member_count)
-            except Exception as snapshot_error:
-                logger.warning("Snapshot save failed: %s", snapshot_error)
-        return {
-            "df_up": df_up,
-            "df_past": df_past,
-            "member_count": int(member_count or 0),
-            "source": "Live API",
-            "saved_at": pd.Timestamp.utcnow().isoformat(),
-            "override_count": override_count,
-            "quality_issues": quality_issues,
-        }
+        return fetch_live_dashboard(urlname)
     except Exception as e:
         snapshot = load_snapshot()
         if snapshot:
             st.warning(
                 f"Live Meetup API unavailable ({type(e).__name__}). Showing last successful snapshot."
             )
-            snap_up = normalize_speaker_column(snapshot["df_up"])
-            snap_past = normalize_speaker_column(snapshot["df_past"])
-            snap_past, override_count = apply_missing_speaker_overrides(snap_past, overrides)
-            return {
-                "df_up": snap_up,
-                "df_past": snap_past,
-                "member_count": snapshot["member_count"],
-                "source": "Snapshot fallback",
-                "saved_at": snapshot["saved_at"],
-                "override_count": override_count,
-            }
+            return _snapshot_dashboard(snapshot, "Snapshot fallback")
         st.error(f"Unable to load live data and no snapshot is available: {e}")
         return {
             "df_up": pd.DataFrame(
@@ -3276,7 +3380,7 @@ def main():
         .lower()
     )
 
-    dashboard = get_dashboard_data(URLNAME)
+    dashboard = load_dashboard_data(URLNAME)
     df_up = dashboard["df_up"]
     df_past = dashboard["df_past"]
     speaker_aliases = {
@@ -3650,7 +3754,7 @@ def main():
             "Live Meetup data is unavailable and no snapshot was found. "
             "Set MEETUP_TOKEN or provide a snapshot to see real data."
         )
-    elif pulse_source != "Live API":
+    elif pulse_source not in ("Live API", SAVED_SOURCE):
         st.warning(
             "Showing snapshot data because live Meetup API is unavailable. "
             "Some metrics may be out of date."
