@@ -22,8 +22,15 @@ def site(offline_dashboard, monkeypatch):
     monkeypatch.setattr(dashboard, "_oidc_configured", lambda: True)
     monkeypatch.setattr(dashboard, "current_rater_key", lambda: None)
     scripts: list[str] = []
-    # AppTest runs no JavaScript; record the cookie scripts instead.
-    monkeypatch.setattr(dashboard.components, "html", lambda body, **kw: scripts.append(body))
+    # AppTest runs no JavaScript, so record the cookie scripts. Still call the real
+    # st.iframe: it rejects some arguments (height=0), which a stub would hide.
+    real_iframe = dashboard.st.iframe
+
+    def record_iframe(src, **kwargs):
+        scripts.append(src)
+        return real_iframe(src, **kwargs)
+
+    monkeypatch.setattr(dashboard.st, "iframe", record_iframe)
     state = {"signed_in": False, "cookie": None}
     monkeypatch.setattr(dashboard, "_signed_in", lambda: state["signed_in"])
     monkeypatch.setattr(dashboard, "_sign_in_return_cookie", lambda: state["cookie"])

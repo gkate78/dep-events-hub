@@ -146,7 +146,6 @@ def visitor(open_calendar, monkeypatch):
     monkeypatch.setattr(dashboard, "_oidc_configured", lambda: state["oidc"])
     monkeypatch.setattr(dashboard, "current_booker", lambda: state["booker"])
     monkeypatch.setattr(dashboard, "current_rater_key", lambda: None)
-    monkeypatch.setattr(dashboard.components, "html", lambda *args, **kwargs: None)
     return open_calendar, state
 
 
