@@ -60,7 +60,7 @@ def test_submitting_a_booking_saves_it_and_closes_the_dialog(booking_date):
     assert saved_bookings() == [("Test Speaker", "Requested")]
     assert "book" not in at.query_params
     # Only ?book= is removed; other query parameters survive.
-    assert at.query_params["utm_source"] == ["newsletter"]
+    assert at.query_params["utm_source"] == "newsletter"
     # The booking section shows this only when no date is selected, that is
     # when it no longer opens the dialog. (AppTest keeps the closed dialog's
     # widgets in its element tree, so their absence can't be asserted.)
@@ -90,7 +90,7 @@ def test_invalid_submission_keeps_the_dialog_open_with_entered_values(booking_da
 
     assert "Please enter a valid email address." in [w.value for w in at.warning]
     assert at.text_input(key=f"{key}_speaker").value == "Test Speaker"
-    assert at.query_params["book"] == [booking_date]
+    assert at.query_params["book"] == booking_date
 
 
 def test_calendar_comes_first_with_booking_beside_it(booking_date):
