@@ -29,7 +29,6 @@ def visitor(offline_dashboard, monkeypatch):
     monkeypatch.setattr(dashboard, "_oidc_configured", lambda: state["oidc"])
     monkeypatch.setattr(dashboard, "current_booker", lambda: state["sponsor"])
     monkeypatch.setattr(dashboard, "is_moderator_authenticated", lambda: False)
-    monkeypatch.setattr(dashboard.components, "html", lambda *args, **kwargs: None)
     return state
 
 

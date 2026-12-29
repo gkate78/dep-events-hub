@@ -61,7 +61,6 @@ import pandas as pd
 import plotly.express as px
 import requests
 import streamlit as st
-import streamlit.components.v1 as components
 from streamlit.errors import StreamlitSecretNotFoundError
 
 from . import data_quality, insights, member_estimates, notifications, sponsors
@@ -258,6 +257,12 @@ def _sign_in_return_cookie_script(value: str, max_age: int) -> str:
 """
 
 
+def _write_sign_in_return_cookie(value: str, max_age: int) -> None:
+    # st.iframe rejects height=0, so the frame is 1px. tab_index=-1 keeps
+    # keyboard users from landing on a frame with nothing in it.
+    st.iframe(_sign_in_return_cookie_script(value, max_age), height=1, tab_index=-1)
+
+
 def _sign_in_return_cookie() -> str | None:
     try:
         return st.context.cookies.get(SIGN_IN_RETURN_COOKIE)
@@ -273,7 +278,7 @@ def remember_sign_in_page() -> None:
     """Call where a Google sign-in button is shown, so sign-in returns here."""
     page = st.session_state.get("DEP_PAGE")
     if page in SIGN_IN_RETURN_PAGES:
-        components.html(_sign_in_return_cookie_script(page, SIGN_IN_RETURN_SECONDS), height=0)
+        _write_sign_in_return_cookie(page, SIGN_IN_RETURN_SECONDS)
 
 
 def sign_in_return_page() -> str | None:
@@ -286,7 +291,7 @@ def sign_in_return_page() -> str | None:
 def forget_sign_in_page() -> None:
     """Clear the return cookie once a signed-in visitor is off the home page."""
     if _sign_in_return_cookie() is not None and _signed_in():
-        components.html(_sign_in_return_cookie_script("", 0), height=0)
+        _write_sign_in_return_cookie("", 0)
 
 
 def _render_oidc_moderator_access():

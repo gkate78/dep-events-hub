@@ -60,9 +60,7 @@ def events(offline_dashboard, monkeypatch):
     past = event("100", "Recent Meetup", datetime.now(UTC) - timedelta(days=30))
     offline_dashboard(upcoming=[], past=[past])
     html_calls.clear()
-    monkeypatch.setattr(
-        dashboard.components, "html", lambda body, **kwargs: html_calls.append(body)
-    )
+    monkeypatch.setattr(dashboard.st, "iframe", lambda src, **kwargs: html_calls.append(src))
 
     def use_headers(headers):
         monkeypatch.setattr(dashboard, "_request_headers", lambda: headers)
