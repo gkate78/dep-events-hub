@@ -14,7 +14,7 @@
 
 - **One instance.** SQLite allows one writer at a time, so the app runs as one container. Several replicas would need Postgres.
 - **Streamlit constraints.** Full reruns, components in iframes, and widget state that differs between the test runner and a real browser. Browser checks are manual (Playwright scripts run before merging), not yet in CI.
-- **Restores in production are manual.** The restore command can't rename over single-file bind mounts, so production restores copy files on the host, following the runbook.
+- **Backups stay on the same server.** They survive a bad deploy or damaged data, but not the loss of the server. The S3 upload is built in but not set up yet.
 - **No central monitoring.** Failures show in logs, the Dokploy schedule status and the page footer, but nothing alerts anyone.
 - **Hard-coded thresholds.** ±15%, 3 events, 180 days and 8/10 events per weekday are constants, chosen by judgment and not tuned on data.
 - **Unused code.** `compute_pulse` is still in `metrics.py` with its tests, though no page uses it.

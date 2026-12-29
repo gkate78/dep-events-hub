@@ -1,5 +1,11 @@
+import io
+import os
 import sqlite3
+import tarfile
+from contextlib import closing
 from datetime import UTC, datetime
+
+import pytest
 
 from dep_events_hub.recovery import create_backup, restore_backup, upload_backup_to_s3
 
@@ -79,3 +85,80 @@ def test_backup_upload_uses_encrypted_s3_storage(tmp_path):
         (str(archive), "backup-bucket", "daily/backup.tar.gz"),
         {"ExtraArgs": {"ServerSideEncryption": "AES256"}},
     )
+
+
+def write_note(path, text):
+    with closing(sqlite3.connect(path)) as conn, conn:
+        conn.execute("CREATE TABLE IF NOT EXISTS notes (text TEXT)")
+        conn.execute("DELETE FROM notes")
+        conn.execute("INSERT INTO notes VALUES (?)", (text,))
+
+
+def read_note(path):
+    with closing(sqlite3.connect(path)) as conn:
+        return conn.execute("SELECT text FROM notes").fetchone()[0]
+
+
+@pytest.fixture
+def backed_up(tmp_path):
+    """Two databases and a JSON snapshot, backed up and then changed."""
+    files = {
+        "feedback": tmp_path / "feedback.db",
+        "event_bookings": tmp_path / "bookings.db",
+        "snapshot": tmp_path / "snapshot.json",
+    }
+    write_note(files["feedback"], "original")
+    write_note(files["event_bookings"], "original")
+    files["snapshot"].write_text("original", encoding="utf-8")
+    archive = create_backup(files, tmp_path / "backups")
+    write_note(files["feedback"], "changed")
+    write_note(files["event_bookings"], "changed")
+    files["snapshot"].write_text("changed", encoding="utf-8")
+    return files, archive
+
+
+def test_restore_keeps_the_same_files_so_single_file_mounts_work(backed_up):
+    files, archive = backed_up
+    before = {path: os.stat(path).st_ino for path in files.values()}
+
+    restore_backup(archive, files)
+
+    assert {path: os.stat(path).st_ino for path in files.values()} == before
+    assert read_note(files["feedback"]) == "original"
+    assert files["snapshot"].read_text(encoding="utf-8") == "original"
+
+
+def test_restore_replaces_a_database_too_damaged_to_open(backed_up):
+    files, archive = backed_up
+    files["feedback"].write_bytes(b"not a database" * 1000)
+
+    restore_backup(archive, files)
+
+    assert read_note(files["feedback"]) == "original"
+
+
+def test_restore_creates_a_missing_database(backed_up):
+    files, archive = backed_up
+    files["feedback"].unlink()
+
+    restore_backup(archive, files)
+
+    assert read_note(files["feedback"]) == "original"
+
+
+def test_a_bad_file_in_the_archive_leaves_every_database_untouched(backed_up, tmp_path):
+    files, archive = backed_up
+    tampered = tmp_path / "tampered.tar.gz"
+    with tarfile.open(archive) as original, tarfile.open(tampered, "w:gz") as changed:
+        for member in original.getmembers():
+            content = original.extractfile(member).read()
+            if member.name == "event_bookings.db":  # feedback.db comes first and is fine
+                content += b"x"
+                member.size = len(content)
+            changed.addfile(member, io.BytesIO(content))
+
+    with pytest.raises(ValueError, match="integrity"):
+        restore_backup(tampered, files)
+
+    assert read_note(files["feedback"]) == "changed"
+    assert read_note(files["event_bookings"]) == "changed"

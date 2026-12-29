@@ -4,7 +4,7 @@ Use this runbook when the dashboard is unhealthy, data is corrupted, or a deploy
 
 ## Routine backup
 
-Run daily from an environment where the database paths in `FEEDBACK_DATA_PATH`, `SPEAKER_OVERRIDES_PATH`, `EVENT_BOOKINGS_PATH` and `SNAPSHOT_PATH` point at the production files. In production these are single files bind-mounted under `/data/sqlite/meetup/` (see the README's Dokploy section). Only those `.db` files are persistent in the container, so write the archive to a directory outside the container, or copy it off before the next deploy:
+Run daily from an environment where the database paths in `FEEDBACK_DATA_PATH`, `SPEAKER_OVERRIDES_PATH`, `EVENT_BOOKINGS_PATH` and `SNAPSHOT_PATH` point at the production files. In production these are single files bind-mounted under `/data/sqlite/meetup/` (see the README's Dokploy section). Only mounted paths survive a deploy, so write the archive to a mounted directory (on Dokploy, see the README's [Daily backup](../README.md#daily-backup)):
 
 ```bash
 python backup_runtime_data.py create --backup-dir /safe-backup-location
@@ -28,7 +28,7 @@ The backup contains feedback, speaker overrides/aliases, bookings, and the snaps
 
 ## Restore a known-good state
 
-1. Stop the app to prevent writes during restore.
+1. Prevent new writes: stop the app if you can run the restore without it. On Dokploy the command runs inside the app's container, so the app has to stay up; pick a quiet moment, because anything saved after the backup is lost.
 2. Deploy the last known-good Git revision or container image.
 3. Restore the selected backup against the same mounted data paths:
 
@@ -36,9 +36,9 @@ The backup contains feedback, speaker overrides/aliases, bookings, and the snaps
    python backup_runtime_data.py restore --archive /safe-backup-location/meetup-dashboard-YYYYMMDDTHHMMSSZ.tar.gz
    ```
 
-   **Production (single-file bind mounts):** `restore` writes a temporary file and renames it over each database. Docker does not allow renaming over a file that is itself a bind mount, so expect this to fail inside the production container with `Device or resource busy`. Until restore supports this layout, restore on the host instead: with the app stopped, extract the archive, compare `sha256sum *.db` with the checksums in `manifest.json`, then copy each `.db` file over the matching file in `/data/sqlite/meetup/` (for example `cp speaker_overrides.db /data/sqlite/meetup/speaker_overrides.db`). `cp` overwrites the file in place, so the mount stays intact.
+   The archive is checked first; if any file fails its checksum, nothing is written. Each database is then overwritten in place, so this also works with production's single-file bind mounts.
 
-4. Start the app and check `/_stcore/health`.
+4. Restart the app, because it keeps some data in memory, and check `/_stcore/health`.
 5. Confirm the dashboard loads, the snapshot fallback is available, a booking can be read, and the speaker leaderboard appears.
 6. Record the incident, archive used, and data-loss window.
 
