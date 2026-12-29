@@ -1370,6 +1370,24 @@ def render_calendar_booking_grid(
     st.markdown(
         """
         <style>
+        /* Scroll the booking form inside the dialog. By default the backdrop
+           scrolls, and a click on its scrollbar counts as a click outside the
+           dialog, which closes it and loses the form. */
+        [data-testid="stDialog"] [role="dialog"] {
+            display: flex;
+            flex-direction: column;
+            max-height: calc(100vh - 5rem);
+            max-height: calc(100dvh - 5rem);
+        }
+        [data-testid="stDialog"] [role="dialog"] > div:first-child {
+            flex-shrink: 0;
+        }
+        [data-testid="stDialog"] [role="dialog"] > div:nth-child(2) {
+            flex: 1 1 auto;
+            min-height: 0;
+            overflow-y: auto;
+            overscroll-behavior: contain;
+        }
         .dep-calendar-layout .calendar-table {
             width: 100%;
             border-collapse: collapse;
