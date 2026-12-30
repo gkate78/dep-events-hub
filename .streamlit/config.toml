@@ -1,3 +1,8 @@
+# Visitors see a generic message when a page crashes. The default, "full", shows them
+# the error text, file paths and code. The details still go to the server log.
+[client]
+showErrorDetails = "none"
+
 # Colours come from the DEP logo (assets/dep_logo.png): blue #0638a8, red #ce1427,
 # sun yellow #fcd116 and near-black #0f0f0f. Yellow is too light for text on white
 # (1.47:1), so it is used only for accents and backgrounds behind dark text.
