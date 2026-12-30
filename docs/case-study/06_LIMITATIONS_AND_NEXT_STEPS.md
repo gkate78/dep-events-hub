@@ -15,7 +15,7 @@
 - **One instance.** SQLite allows one writer at a time, so the app runs as one container. Several replicas would need Postgres.
 - **Streamlit constraints.** Full reruns, components in iframes, and widget state that differs between the test runner and a real browser. Browser checks are manual (Playwright scripts run before merging), not yet in CI.
 - **Backups stay on the same server.** They survive a bad deploy or damaged data, but not the loss of the server. The S3 upload is built in but not set up yet.
-- **No central monitoring.** Failures show in logs, the Dokploy schedule status and the page footer, but nothing alerts anyone.
+- **No central monitoring.** A failed refresh or backup can alert a Discord channel, but nothing notices when a job never starts or the site is down.
 - **Hard-coded thresholds.** ±15%, 3 events, 180 days and 8/10 events per weekday are constants, chosen by judgment and not tuned on data.
 - **Unused code.** `compute_pulse` is still in `metrics.py` with its tests, though no page uses it.
 - **Styling depends on Streamlit's page structure.** The booking dialog's scrolling and the header rely on element names and order that Streamlit can change, so each Streamlit upgrade needs a browser check.
@@ -24,7 +24,7 @@
 
 1. **Confidence intervals on changes.** A bootstrap interval for the median change per series, shown as a range, once samples allow it.
 2. **Join registration data.** Bring in DEP's registration forms (the earlier `dep-meetup-dashboard` project) for first-timer rates and RSVP-to-attendance ratios. At that point, moving transforms into dbt models over a small warehouse becomes worth it.
-3. **Alerts.** Notify a moderator when the daily refresh fails, the snapshot is over 36 hours old, or a backup fails.
+3. **Alerts.** Notify a moderator when the site is down or the snapshot is over 36 hours old, which also catches a job that never ran.
 4. **Browser tests in CI.** Run the Playwright scenarios (booking, rating, sponsor, admin) against a test build on every PR.
 5. **Speaker prompts.** When an event has no speaker, prompt moderators on the Admin page to add one, raising speaker coverage from a third.
 6. **Postgres when it's needed.** Migrate the runtime data before running several replicas or adding many moderators.
