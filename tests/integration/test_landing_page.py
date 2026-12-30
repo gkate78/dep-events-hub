@@ -136,4 +136,4 @@ def test_home_opens_from_saved_data_without_calling_meetup(offline_dashboard, mo
 
     assert calls == []
     assert f"Data source: {dashboard.SAVED_SOURCE}" in " ".join(c.value for c in at.caption)
-    assert "live Meetup API is unavailable" not in " ".join(w.value for w in at.warning)
+    assert "Meetup can't be reached" not in " ".join(w.value for w in at.warning)

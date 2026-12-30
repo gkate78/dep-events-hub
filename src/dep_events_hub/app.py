@@ -1705,6 +1705,8 @@ def format_feedback_link(event_id, title):
 # API Call
 # -------------------
 def gql_request(query, variables):
+    """Call Meetup, retrying failures. Problems go to the log, not the page: the
+    error text can hold internal details, and main() tells visitors what they need."""
     headers = {"Content-Type": "application/json"}
     if MEETUP_TOKEN:
         headers["Authorization"] = f"Bearer {MEETUP_TOKEN}"
@@ -1720,8 +1722,9 @@ def gql_request(query, variables):
             r.raise_for_status()
             payload = r.json()
             if payload.get("errors"):
-                st.warning(
-                    f"Meetup GraphQL returned errors: {payload['errors'][0].get('message', 'Unknown error')}"
+                logger.warning(
+                    "Meetup GraphQL returned errors: %s",
+                    payload["errors"][0].get("message", "Unknown error"),
                 )
             return payload
         except requests.exceptions.HTTPError as e:
@@ -1729,14 +1732,10 @@ def gql_request(query, variables):
             retry_after = None
             if getattr(e, "response", None) is not None:
                 retry_after = e.response.headers.get("Retry-After")
-            if status_code == 503:
-                st.warning(f"Meetup API unavailable (503). Retrying... ({attempt+1}/{MAX_RETRIES})")
-            elif status_code == 429:
+            if status_code == 429:
                 wait_seconds = int(retry_after) if str(retry_after).isdigit() else 10
-                st.warning(f"Rate limit hit (429). Waiting {wait_seconds} seconds before retry...")
+                logger.warning("Meetup rate limit hit. Waiting %s seconds.", wait_seconds)
                 time_module.sleep(wait_seconds)
-            else:
-                st.error(f"HTTP Error {status_code}: {e}")
             if attempt < MAX_RETRIES - 1:
                 backoff = RETRY_BASE_SECONDS * (2**attempt) + random.uniform(0, 0.35)
                 logger.warning(
@@ -1746,7 +1745,6 @@ def gql_request(query, variables):
             else:
                 raise
         except requests.exceptions.RequestException as e:
-            st.warning(f"Attempt {attempt+1}/{MAX_RETRIES} failed: {e}")
             if attempt < MAX_RETRIES - 1:
                 backoff = RETRY_BASE_SECONDS * (2**attempt) + random.uniform(0, 0.35)
                 logger.warning("API request exception. retry_in=%.2fs error=%s", backoff, e)
@@ -2105,13 +2103,11 @@ def get_dashboard_data(urlname):
     try:
         return fetch_live_dashboard(urlname)
     except Exception as e:
+        logger.error("Live Meetup data could not be loaded: %s", e)
         snapshot = load_snapshot()
         if snapshot:
-            st.warning(
-                f"Live Meetup API unavailable ({type(e).__name__}). Showing last successful snapshot."
-            )
             return _snapshot_dashboard(snapshot, "Snapshot fallback")
-        st.error(f"Unable to load live data and no snapshot is available: {e}")
+        logger.error("No saved snapshot to fall back on. Check MEETUP_TOKEN and SNAPSHOT_PATH.")
         return {
             "df_up": pd.DataFrame(
                 columns=[
@@ -3804,13 +3800,13 @@ def main():
 
     if pulse_source == "Unavailable":
         st.error(
-            "Live Meetup data is unavailable and no snapshot was found. "
-            "Set MEETUP_TOKEN or provide a snapshot to see real data."
+            "Event data can't be loaded right now, so this page may look empty. "
+            "Please try again later."
         )
     elif pulse_source not in ("Live API", SAVED_SOURCE):
         st.warning(
-            "Showing snapshot data because live Meetup API is unavailable. "
-            "Some metrics may be out of date."
+            "Meetup can't be reached right now, so this page shows saved data. "
+            "Some numbers may be out of date."
         )
     if PAGE_VIEW == "home":
         render_landing_page(df_up, df_past, member_count, speaker_aliases)
