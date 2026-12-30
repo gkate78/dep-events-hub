@@ -304,7 +304,7 @@ In Dokploy, open the application's **Schedules** tab and add a schedule:
 | Task name | `Daily Meetup refresh` |
 | Schedule | `0 22 * * *` (22:00 UTC, which is 06:00 in Manila) |
 | Shell | `sh` |
-| Command | `cd /app && python fetch_snapshot.py` |
+| Command | `cd /app && python fetch_snapshot.py \|\| python alert_failure.py Daily refresh` |
 | Enabled | On |
 
 The schedule runs inside the app container, so it uses the same environment variables and mounted `SNAPSHOT_PATH` as the app. If your Dokploy version has a time zone field, set it to `Asia/Manila` and use `0 6 * * *` instead.
@@ -324,10 +324,20 @@ Add a **Volume Mount** (for example volume `dep-events-hub-backups`) at `/data/b
 | Task name | `Daily backup` |
 | Schedule | `30 22 * * *` (22:30 UTC, after the refresh) |
 | Shell | `sh` |
-| Command | `cd /app && grep /data/backups/meetup /proc/mounts && python backup_runtime_data.py create --backup-dir /data/backups/meetup` |
+| Command | `cd /app && grep /data/backups/meetup /proc/mounts && python backup_runtime_data.py create --backup-dir /data/backups/meetup \|\| python alert_failure.py Daily backup` |
 | Enabled | On |
 
 The `grep` makes the run fail when the volume isn't mounted, instead of saving a backup that the next deploy deletes. A good run logs `Created verified backup: ...`. The newest 14 are kept. They contain names and email addresses, so keep them private. To restore one, follow the [recovery runbook](docs/recovery_runbook.md).
+
+#### Failure alerts in Discord
+
+Dokploy can notify Discord about deploys and failed builds (**Settings > Notifications**), but not about failed schedules. The `alert_failure.py` part of the two commands above covers those.
+
+1. In Discord, open the channel's settings, then **Integrations > Webhooks > New Webhook**, and copy its URL.
+2. Add it to the app's environment variables in Dokploy as `DISCORD_WEBHOOK_URL`, and deploy. Treat it like a password: anyone who has it can post to the channel.
+3. Run `cd /app && python alert_failure.py --test` once as a schedule or in the container terminal. A test message should appear in the channel.
+
+A job that never starts, because the server or the app is down, can't send an alert.
 
 To check the mounts from the container terminal:
 
@@ -422,6 +432,7 @@ src/dep_events_hub/
 streamlit_app.py           # Root Streamlit entrypoint: registers the pages
 fetch_snapshot.py          # Daily job: refresh the snapshot and record the member count
 backup_runtime_data.py     # Create or restore a runtime-data backup
+alert_failure.py           # Tell Discord that a scheduled job failed
 views/00_Home.py           # Home page (served at /)
 views/01_Events.py         # Events page (served at /Meetup_Events, so old links work)
 views/02_Booking_Calendar.py # Dedicated Booking Calendar page entrypoint
