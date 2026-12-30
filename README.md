@@ -283,6 +283,8 @@ Production runs on Dokploy with each SQLite database **bind-mounted as a single 
 
 Each variable must match its mount path exactly. A path that isn't mounted still works, but the file lives inside the container and is lost on the next deploy. The `/app/data` and `/app/cache` paths are only used by the local `docker-compose.yml`; they don't exist in production.
 
+The app runs as a limited user (`app`, uid 10001), not root. At each start, `docker-entrypoint.sh` gives that user the four database files, then drops root before the app starts, so nothing has to be changed on the host. If the app couldn't read or write a file it needs, the container stops and its log names the file. Commands run from **Schedules** or the container terminal still run as root, so the web app can't change or delete the backups they write.
+
 #### Deployment checklist
 1. Provider: GitHub, repository `gkate78/dep-events-hub`, branch `main`, build path `/`.
 2. Set the runtime secrets `MEETUP_TOKEN` and `MODERATOR_EMAILS`, plus `SMTP_USERNAME` and `SMTP_PASSWORD` (or the Mailjet keys) for booking emails. For Google sign-in, add a **File Mount** with the contents of your `secrets.toml` at `/app/.streamlit/secrets.toml` (Streamlit reads `[auth]` only from that file, not from environment variables). Until sign-in is configured, `ADMIN_PASSWORD` keeps the Admin page available.
@@ -431,6 +433,7 @@ src/dep_events_hub/
   └── sponsors.py           # Sponsor requests, validation and statuses
 streamlit_app.py           # Root Streamlit entrypoint: registers the pages
 fetch_snapshot.py          # Daily job: refresh the snapshot and record the member count
+docker-entrypoint.sh       # Container start: hand over the databases, then drop root
 backup_runtime_data.py     # Create or restore a runtime-data backup
 alert_failure.py           # Tell Discord that a scheduled job failed
 views/00_Home.py           # Home page (served at /)
