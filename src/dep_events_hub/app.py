@@ -2148,6 +2148,15 @@ def _render_feedback_sign_out():
     _render_google_sign_out("feedback_sign_out")
 
 
+_FEEDBACK_VERSION_KEY = "feedback_form_version"
+
+
+def feedback_field_key(field: str, version: int = 0) -> str:
+    """Widget key of a rating form field. The version goes up after each saved rating,
+    so the next one starts with empty fields instead of the last comment and stars."""
+    return f"feedback_{field}_{version}"
+
+
 def render_feedback_submission(feedback_df, df_up, df_past):
     event_list = df_past.copy()
     event_list = event_list.dropna(subset=["Event ID", "Event Title"]).copy()
@@ -2209,6 +2218,7 @@ def render_feedback_submission(feedback_df, df_up, df_past):
             "⭐⭐⭐⭐☆ (4)",
             "⭐⭐⭐⭐⭐ (5)",
         ]
+        version = int(st.session_state.get(_FEEDBACK_VERSION_KEY, 0))
         with st.form("feedback_form"):
             selected_event = st.selectbox(
                 "Choose event to rate",
@@ -2217,15 +2227,17 @@ def render_feedback_submission(feedback_df, df_up, df_past):
                     "-- Select event --" if event_id is None else event_map[event_id]
                 ),
                 index=0,
-                key="feedback_event_select",
+                key=feedback_field_key("event", version),
             )
             selected_rating = st.selectbox(
                 "Rating",
                 options=star_options,
                 index=4,
-                key="feedback_star_rating",
+                key=feedback_field_key("rating", version),
             )
-            comment = st.text_area("Comments (optional)")
+            comment = st.text_area(
+                "Comments (optional)", key=feedback_field_key("comment", version)
+            )
             submit_feedback = st.form_submit_button("Submit feedback")
 
         if not submit_feedback:
@@ -2252,6 +2264,7 @@ def render_feedback_submission(feedback_df, df_up, df_past):
         if result is SaveResult.ALREADY_RATED:
             st.warning("You have already rated this event. Each person can rate an event once.")
             return
+        st.session_state[_FEEDBACK_VERSION_KEY] = version + 1
         st.session_state["feedback_saved"] = True
         st.rerun()
 
