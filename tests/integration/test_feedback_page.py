@@ -7,6 +7,7 @@ from dep_events_hub import app as dashboard
 from dep_events_hub.feedback import load_feedback
 
 PAGE = "views/03_Feedback.py"
+key = dashboard.feedback_field_key
 
 
 @pytest.fixture
@@ -30,7 +31,7 @@ def sign_in(monkeypatch):
 
 
 def submit_rating(at, event_id="100"):
-    at.selectbox(key="feedback_event_select").set_value(event_id)
+    at.selectbox(key=key("event")).set_value(event_id)
     next(b for b in at.button if b.label == "Submit feedback").click().run()
     assert not at.exception, [item.value for item in at.exception]
 
@@ -66,6 +67,45 @@ def test_each_person_can_rate_an_event_once(one_past_event, sign_in):
     at = run_page(PAGE)
     assert not any(button.label == "Submit feedback" for button in at.button)
     assert "You have rated every past event. Thank you!" in [i.value for i in at.info]
+
+
+@pytest.fixture
+def two_past_events(offline_dashboard):
+    now = datetime.now(UTC)
+    offline_dashboard(
+        upcoming=[],
+        past=[
+            event("100", "Last Meetup", now - timedelta(days=30)),
+            event("101", "Earlier Meetup", now - timedelta(days=60)),
+        ],
+    )
+
+
+def test_form_is_empty_after_a_rating_is_saved(two_past_events, sign_in):
+    # Regression: the comment and stars stayed in the form, ready to go to the next event.
+    sign_in("rater-a")
+    at = run_page(PAGE)
+    at.selectbox(key=key("rating")).select_index(0)
+    at.text_area(key=key("comment")).input("Great talk")
+    submit_rating(at)
+
+    assert "Thank you! Your feedback has been recorded." in [s.value for s in at.success]
+    assert at.text_area(key=key("comment", 1)).value == ""
+    assert at.selectbox(key=key("event", 1)).value is None
+    assert at.selectbox(key=key("rating", 1)).value == "⭐⭐⭐⭐⭐ (5)"
+    feedback = load_feedback(dashboard.FEEDBACK_DATA_PATH)
+    assert feedback[["rating", "comment"]].values.tolist() == [[1, "Great talk"]]
+
+
+def test_comment_is_kept_when_nothing_was_saved(two_past_events, sign_in):
+    sign_in("rater-a")
+    at = run_page(PAGE)
+    at.text_area(key=key("comment")).input("Great talk")
+    submit_rating(at, event_id=None)
+
+    assert "Please select an event before submitting feedback." in [w.value for w in at.warning]
+    assert at.text_area(key=key("comment")).value == "Great talk"
+    assert load_feedback(dashboard.FEEDBACK_DATA_PATH).empty
 
 
 def test_signed_in_attendee_can_sign_out(one_past_event, sign_in, monkeypatch):
