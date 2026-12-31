@@ -69,6 +69,7 @@ views/90_… to 92_…             # Old URLs, open Insights
 fetch_snapshot.py              # Daily job: refresh snapshot + record member count (exit 1 on API or quality failure)
 backup_runtime_data.py         # create / restore checksummed backups
 alert_failure.py               # Discord alert when a scheduled job fails
+docker-entrypoint.sh           # Container start: hand over the databases, then drop root
 src/dep_events_hub/
   app.py            # Data loading, page rendering, forms
   data_quality.py   # Checks a fetch before it replaces the snapshot
